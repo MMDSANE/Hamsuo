@@ -1,0 +1,134 @@
+.venv
+.idea
+# Created by https://www.gitignore.io
+.env
+
+### OSX ###
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Icon must end with two \r
+Icon
+
+docker-compose.yml
+
+# Thumbnails
+._*
+
+# Files that might appear on external disk
+.Spotlight-V100
+.Trashes
+
+# Directories potentially created on remote AFP share
+.AppleDB
+.AppleDesktop
+Network Trash Folder
+Temporary Items
+.apdisk
+
+### Python ###
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+
+# C extensions
+*.so
+
+# Distribution / packaging
+.Python
+env/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# PyInstaller
+*.manifest
+*.spec
+
+# Installer logs
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Unit test / coverage reports
+htmlcov/
+.tox/
+.coverage
+.cache
+nosetests.xml
+coverage.xml
+
+# Translations
+*.mo
+*.pot
+
+# Sphinx documentation
+docs/_build/
+
+# PyBuilder
+target/
+
+### Django ###
+*.log
+*.pot
+*.pyc
+__pycache__/
+local_settings.py
+
+.env
+db.sqlite3
+
+# ✅ Ignore all migration files but keep folders and __init__.py
+**/migrations/**
+!**/migrations/
+!**/migrations/__init__.py
+
+# Ignore fallback_logs directory entirely
+fallback_logs/
+
+# Ignore fallback_logs with date-based CSV logs
+fallback_logs/logs-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].csv
+
+
+### ✅ Added for Full Stack Project ###
+
+# --- Virtual environments ---
+venv/
+.env*/
+.venv*/
+
+# --- Frontend ---
+frontend/node_modules/
+frontend/build/
+frontend/dist/
+frontend/.next/
+frontend/.nuxt/
+frontend/.vite/
+frontend/.angular/
+frontend/yarn.lock
+frontend/package-lock.json
+
+# --- Backend cache / compiled ---
+backend/__pycache__/
+backend/*.pyc
+backend/*.pyo
+
+# --- IDEs & Editors ---
+.vscode/
+*.swp
+*.swo
+
+# --- OS backups ---
+*.bak
+*.tmp
+*.old
