@@ -6,11 +6,13 @@
 
 **از مسیر خالی راننده تا فرصت سفر امن برای مسافر**
 
-[![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
-[![Django](https://img.shields.io/badge/Django-5.x-092E20?style=for-the-badge&logo=django&logoColor=white)](https://djangoproject.com)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-PostGIS-336791?style=for-the-badge&logo=postgresql&logoColor=white)](https://postgis.net)
-[![Redis](https://img.shields.io/badge/Redis-Channels-DC382D?style=for-the-badge&logo=redis&logoColor=white)](https://redis.io)
-[![Status](https://img.shields.io/badge/Status-Architecture%20Design-yellow?style=for-the-badge)]()
+
+[![Python](https://img.shields.io/badge/Python-3.13-3776AB?style=for-the-badge\&logo=python\&logoColor=white)](https://python.org)
+[![Django](https://img.shields.io/badge/Django-5.2-092E20?style=for-the-badge\&logo=django\&logoColor=white)](https://djangoproject.com)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-PostGIS-336791?style=for-the-badge\&logo=postgresql\&logoColor=white)](https://postgis.net)
+[![Redis](https://img.shields.io/badge/Redis-Channels-DC382D?style=for-the-badge\&logo=redis\&logoColor=white)](https://redis.io)
+[![React](https://img.shields.io/badge/React-Vite-61DAFB?style=for-the-badge\&logo=react\&logoColor=black)](https://react.dev)
+[![Status](https://img.shields.io/badge/Status-Architecture%20%26%20Skeleton-yellow?style=for-the-badge)]()
 
 </div>
 
@@ -18,15 +20,20 @@
 
 ## 📖 فهرست
 
-- [معرفی محصول](#-معرفی-محصول)
-- [استک فناوری](#️-استک-فناوری-نهایی)
-- [معماری پروژه](#-ساختار-پروژه-django-apps)
-- [جریان اصلی سیستم](#-جریان-داده-اصلی-core-flow)
-- [لایه Real-time](#-لایه-real-time)
-- [Celery Tasks](#-celery-tasks-کلیدی)
-- [مدل داده](#️-مدل-داده)
-- [نقشه راه](#️-نقشه-راه-پیاده‌سازی)
-- [نکات پیاده‌سازی](#-نکات-مهم-برای-فاز-کدنویسی)
+* [معرفی محصول](#-معرفی-محصول)
+* [استک فناوری نهایی](#️-استک-فناوری-نهایی)
+* [ساختار کلی پروژه](#-ساختار-کلی-پروژه)
+* [ساختار Backend](#-ساختار-backend)
+* [ساختار Frontend](#-ساختار-frontend)
+* [معماری Django Apps](#-معماری-django-apps)
+* [جریان اصلی سیستم](#-جریان-داده-اصلی-core-flow)
+* [لایه Real-time](#-لایه-real-time)
+* [Redis](#-نقش-redis)
+* [Celery Tasks](#-celery-tasks-کلیدی)
+* [مدل داده](#️-مدل-داده)
+* [نقشه راه](#️-نقشه-راه-پیادهسازی)
+* [اصول پیاده‌سازی](#-اصول-مهم-برای-فاز-کدنویسی)
+* [وضعیت فعلی پروژه](#-وضعیت-فعلی-پروژه)
 
 ---
 
@@ -34,238 +41,1206 @@
 
 > اگر راننده‌ای در هر صورت قرار است مسیری را طی کند، چرا بخشی از ظرفیت خالی همان مسیر به مسافرانی که در همان جهت حرکت دارند عرضه نشود؟
 
-**همسو** مدل کلاسیک تاکسی‌اینترنتی را معکوس می‌کند:
+**همسو** مدل کلاسیک تاکسی اینترنتی را معکوس می‌کند:
 
 ```diff
-- مدل سنتی:  Passenger Request  →  Driver Matching
-+ مدل همسو:  Driver Intent  →  Route Lock  →  Passenger Matching
+- مدل سنتی: Passenger Request → Driver Matching
++ مدل همسو: Driver Intent → Route Lock → Passenger Matching
 ```
 
-راننده مقصد خود را **قفل** می‌کند، مسیرش با تخفیف کنترل‌شده وارد یک لایه حراج می‌شود، و مسافرانی که مقصدشان با آن مسیر همخوانی دارد می‌توانند آن را انتخاب کنند — همه‌چیز تحت پوشش کامل یک لایه امنیت و ردیابی زنده.
+راننده ابتدا مقصد و مسیر موردنظر خود را ثبت می‌کند. سیستم مقصد را قفل کرده و پس از بررسی شرایط، مسیر را به‌صورت یک فرصت سفر با تخفیف کنترل‌شده در اختیار مسافران واجد شرایط قرار می‌دهد.
+
+مسافرانی که مقصد و مسیرشان با مسیر راننده سازگاری دارد، می‌توانند این فرصت را انتخاب کنند.
+
+تمام این فرآیند در کنار یک لایه امنیت، Trust، ردیابی زنده و تشخیص انحراف مسیر انجام می‌شود.
+
+
+
+
+نکته مهم: این سند مرجع اصلی پروژه HAMSUO است. ساختار فعلی پروژه دقیقاً مطابق همین سند است. قبل از هر تغییری، ساختار و تصمیم‌های معماری آن را حفظ کن و از ایجاد معماری متفاوت یا تغییر نام‌ها خودداری کن. پروژه تا بخش Project Skeleton ساخته شده و باید از وضعیت فعلی ادامه داده شود.
+---
+
+# 🛠️ استک فناوری نهایی
+
+| لایه              | تکنولوژی                  | کاربرد                                   |
+| ----------------- | ------------------------- | ---------------------------------------- |
+| Backend           | **Django 5.2**            | Backend اصلی، ORM، Admin، Business Logic |
+| API               | **Django REST Framework** | REST API                                 |
+| Authentication    | **SimpleJWT**             | JWT Authentication                       |
+| Database          | **PostgreSQL + PostGIS**  | داده‌های اصلی و Geospatial Queries       |
+| Real-time         | **Django Channels**       | WebSocket و ارتباط زنده                  |
+| Cache / Realtime  | **Redis**                 | Cache، Channel Layer، GEO و Broker       |
+| Async Tasks       | **Celery**                | پردازش‌های background                    |
+| Task Scheduling   | **Celery Beat**           | اجرای دوره‌ای Taskها                     |
+| Filtering         | **django-filter**         | فیلتر APIها                              |
+| API Documentation | **drf-spectacular**       | OpenAPI / Swagger                        |
+| CORS              | **django-cors-headers**   | اتصال Frontend به Backend                |
+| Frontend          | **React + Vite**          | Web Application                          |
+| HTTP Client       | **Axios**                 | ارتباط Frontend با API                   |
+| Routing           | **React Router**          | Routing سمت Frontend                     |
+| Maps              | **Mapbox / نشان**         | نقشه و مسیر                              |
+| Server            | **Gunicorn**              | اجرای Django در Production               |
+| Web Server        | **Nginx**                 | Reverse Proxy / Static Files             |
 
 ---
 
-## 🛠️ استک فناوری نهایی
+# 🏗️ ساختار کلی پروژه
 
-| لایه | تکنولوژی | دلیل انتخاب |
-|---|---|---|
-| 🐍 Backend | **Django** | ORM قوی، Admin رایگان، GeoDjango بومی، سرعت توسعه بالا برای تیم کوچک |
-| 🗺️ دیتابیس | **PostgreSQL + PostGIS** | تنها گزینه‌ی جدی برای geospatial queries (فاصله، هم‌پوشانی مسیر) |
-| ⚡ Real-time | **Django Channels + Redis** | WebSocket برای ردیابی زنده GPS، آپدیت حراج، نوتیفیکیشن |
-| 🔄 Async Tasks | **Celery + Redis Broker** | چک انحراف مسیر، expire حراج، نوتیفیکیشن دوره‌ای، Refund |
-| 💾 Cache / Channel Layer | **Redis** | موقعیت لحظه‌ای رانندگان، session حراج، pub/sub |
-| 🔌 API | **Django REST Framework** | آماده برای اتصال به اپ موبایل native در آینده |
-| 🎨 فرانت دمو/ادمین | **React** | داشبورد Policy + نمایش نقشه زنده |
-| 📍 نقشه | **Mapbox / نشان** | ترسیم مسیر، نمایش راننده‌های فعال |
-| 🔐 Auth | **Django + DRF Token/JWT** | برای اپ راننده/مسافر در فازهای بعدی |
+ساختار فعلی پروژه به این شکل است:
 
-> **تصمیم معماری:** فاز اول (دمو/پایلوت) کاملاً روی وب اجرا می‌شود. اپ native (Flutter/React Native) تنها زمانی وارد می‌شود که نیاز واقعی به background GPS tracking در فاز production پیدا شود.
-
----
-
-## 🏗️ ساختار پروژه (Django Apps)
-
-هر بخش از سند محصول، یک app مستقل با مرز مشخص:
-
-```
-hamsuo/
-├── config/                     # settings, urls, asgi/wsgi
+```text
+Hamsuo/
 │
-├── apps/
-│   ├── accounts/                # 👤 کاربران، احراز هویت، پروفایل راننده/مسافر
+├── backend/
 │   │
-│   ├── intent/                  # 🎯 ثبت و قفل مقصد راننده
-│   │   └── models: DriverIntent, LockedDestination
+│   ├── Hamsuo/
+│   │   ├── __init__.py
+│   │   ├── settings.py
+│   │   ├── urls.py
+│   │   ├── asgi.py
+│   │   └── wsgi.py
 │   │
-│   ├── matching/                 # 🧩 Route Compatibility Engine
-│   │   └── services: compatibility_score(), route_overlap()
+│   ├── apps/
+│   │   ├── __init__.py
+│   │   │
+│   │   ├── accounts/
+│   │   ├── intent/
+│   │   ├── matching/
+│   │   ├── auction/
+│   │   ├── trip/
+│   │   ├── safety/
+│   │   ├── trust/
+│   │   ├── settlement/
+│   │   ├── anomaly/
+│   │   └── policy/
 │   │
-│   ├── auction/                  # 🔨 حراج، فقس تخفیف، سهمیه، policy زمانی/منطقه‌ای
-│   │   └── models: Auction, AuctionOffer, DailyQuota
+│   ├── core/
+│   │   ├── __init__.py
+│   │   ├── exceptions.py
+│   │   ├── permissions.py
+│   │   └── utils.py
 │   │
-│   ├── trip/                     # 🚕 سفر مشترک/معمولی، رزرو، وضعیت سفر
-│   │   └── models: Trip, TripPassenger
+│   ├── realtime/
+│   │   ├── __init__.py
+│   │   ├── routing.py
+│   │   └── consumers.py
 │   │
-│   ├── safety/                   # 🛡️ ردیابی زنده، SOS، نوتیفیکیشن ۵دقیقه‌ای
-│   │   ├── models: LiveTrackingSession, SafetyAlert, SOSEvent
-│   │   └── consumers: LocationConsumer (Channels)
-│   │
-│   ├── trust/                    # ⭐ امتیاز راننده/مسافر، Eligibility
-│   │   └── models: TrustScore, DriverRating
-│   │
-│   ├── settlement/                # 💳 پرداخت، Escrow، Refund پلکانی
-│   │   └── models: Payment, RefundPolicy, Settlement
-│   │
-│   ├── anomaly/                   # 🚨 تشخیص رفتار غیرعادی
-│   │   └── services: detect_route_deviation(), detect_fake_intent()
-│   │
-│   └── policy/                    # ⚙️ پارامترهای قابل تنظیم از ادمین
-│       └── models: TimeWindow, RegionRule, DiscountCap
+│   ├── manage.py
+│   └── requirements.txt
 │
-├── core/                          # utils مشترک، permissions، exceptions
-└── realtime/                      # تنظیمات Channels، routing، consumers مشترک
+└── frontend/
+    │
+    ├── src/
+    │   ├── components/
+    │   │   ├── common/
+    │   │   ├── auth/
+    │   │   ├── map/
+    │   │   ├── auction/
+    │   │   ├── trip/
+    │   │   └── safety/
+    │   │
+    │   ├── pages/
+    │   │   ├── auth/
+    │   │   ├── driver/
+    │   │   └── passenger/
+    │   │
+    │   ├── layouts/
+    │   │
+    │   ├── services/
+    │   │   ├── api/
+    │   │   │   └── client.js
+    │   │   └── auth/
+    │   │       └── authService.js
+    │   │
+    │   ├── hooks/
+    │   │   └── useAuth.js
+    │   │
+    │   ├── utils/
+    │   │   └── constants.js
+    │   │
+    │   └── App.jsx
+    │
+    ├── package.json
+    ├── vite.config.js
+    └── ...
+```
+
+> `Hamsuo/` هسته Django project است و **Django App نیست**.
+>
+> `core/` و `realtime/` نیز Infrastructure Packages هستند و Domain App محسوب نمی‌شوند.
+
+---
+
+# 🐍 ساختار Backend
+
+## Django Project
+
+```text
+backend/
+└── Hamsuo/
+    ├── settings.py
+    ├── urls.py
+    ├── asgi.py
+    └── wsgi.py
+```
+
+### `settings.py`
+
+وظایف اصلی:
+
+* Django Configuration
+* Database
+* REST Framework
+* JWT
+* CORS
+* Channels
+* Redis
+* Celery
+* Cache
+* Static Files
+* Security
+* Environment Variables
+
+---
+
+# 📦 Django Apps
+
+هر بخش Domain یک App مستقل دارد.
+
+## `accounts`
+
+```text
+accounts/
+├── models.py
+├── serializers.py
+├── views.py
+├── urls.py
+├── services.py
+├── tasks.py
+└── admin.py
+```
+
+مسئول:
+
+* User
+* Authentication
+* Driver Profile
+* Passenger Profile
+* Role Management
+
+---
+
+## `intent`
+
+```text
+intent/
+├── models.py
+├── serializers.py
+├── views.py
+├── urls.py
+├── services.py
+├── tasks.py
+└── admin.py
+```
+
+مسئول:
+
+* ثبت Intent راننده
+* Origin
+* Destination
+* Lock کردن مقصد
+* وضعیت Intent
+
+مدل‌های اصلی:
+
+```text
+DriverIntent
+LockedDestination
 ```
 
 ---
 
-## 🔄 جریان داده اصلی (Core Flow)
+## `matching`
+
+```text
+matching/
+├── models.py
+├── serializers.py
+├── views.py
+├── urls.py
+├── services.py
+├── tasks.py
+└── admin.py
+```
+
+مسئول:
+
+* Route Compatibility
+* Route Overlap
+* Compatibility Score
+* فیلتر اولیه جغرافیایی
+* محاسبه سازگاری مسیر
+
+توابع اصلی:
+
+```text
+compatibility_score()
+route_overlap()
+```
+
+> منطق Matching باید در Service Layer قرار بگیرد، نه داخل View یا Model.
+
+---
+
+## `auction`
+
+```text
+auction/
+├── models.py
+├── serializers.py
+├── views.py
+├── urls.py
+├── services.py
+├── tasks.py
+└── admin.py
+```
+
+مسئول:
+
+* Auction
+* Discount
+* Daily Quota
+* Time Window
+* Region Rules
+* فعال/منقضی شدن حراج
+
+مدل‌های اصلی:
+
+```text
+Auction
+AuctionOffer
+DailyQuota
+```
+
+---
+
+## `trip`
+
+```text
+trip/
+├── models.py
+├── serializers.py
+├── views.py
+├── urls.py
+├── services.py
+├── tasks.py
+└── admin.py
+```
+
+مسئول:
+
+* ایجاد Trip
+* Passenger Assignment
+* Trip State
+* Route
+* پایان سفر
+
+مدل‌های اصلی:
+
+```text
+Trip
+TripPassenger
+```
+
+---
+
+## `safety`
+
+```text
+safety/
+├── models.py
+├── serializers.py
+├── views.py
+├── urls.py
+├── services.py
+├── tasks.py
+├── consumers.py
+└── admin.py
+```
+
+مسئول:
+
+* Live Tracking
+* GPS Ping
+* SOS
+* Safety Alerts
+* Route Deviation
+
+مدل‌های اصلی:
+
+```text
+LiveTrackingSession
+SafetyAlert
+SOSEvent
+```
+
+---
+
+## `trust`
+
+```text
+trust/
+├── models.py
+├── serializers.py
+├── views.py
+├── urls.py
+├── services.py
+├── tasks.py
+└── admin.py
+```
+
+مسئول:
+
+* Trust Score
+* Driver Rating
+* Eligibility
+
+مدل‌های اصلی:
+
+```text
+TrustScore
+DriverRating
+```
+
+---
+
+## `settlement`
+
+```text
+settlement/
+├── models.py
+├── serializers.py
+├── views.py
+├── urls.py
+├── services.py
+├── tasks.py
+└── admin.py
+```
+
+مسئول:
+
+* Payment
+* Settlement
+* Refund
+* Escrow Logic
+
+مدل‌های اصلی:
+
+```text
+Payment
+RefundPolicy
+Settlement
+```
+
+---
+
+## `anomaly`
+
+```text
+anomaly/
+├── models.py
+├── serializers.py
+├── views.py
+├── urls.py
+├── services.py
+├── tasks.py
+└── admin.py
+```
+
+مسئول:
+
+* تشخیص رفتار غیرعادی
+* Route Deviation
+* Fake Intent Detection
+* Anomaly Patterns
+
+توابع اصلی:
+
+```text
+detect_route_deviation()
+detect_fake_intent()
+detect_anomaly_patterns()
+```
+
+---
+
+## `policy`
+
+```text
+policy/
+├── models.py
+├── serializers.py
+├── views.py
+├── urls.py
+├── services.py
+├── tasks.py
+└── admin.py
+```
+
+مسئول:
+
+* Time Windows
+* Region Rules
+* Discount Limits
+* Daily Quotas
+* Business Rules
+
+مدل‌های اصلی:
+
+```text
+TimeWindow
+RegionRule
+DiscountCap
+```
+
+> Policy نباید به‌صورت Hardcode در Business Logic قرار بگیرد. پارامترهای قابل تنظیم باید در Database نگهداری شوند.
+
+---
+
+# 🧱 Core
+
+`core/` یک Domain App نیست.
+
+```text
+core/
+├── __init__.py
+├── exceptions.py
+├── permissions.py
+└── utils.py
+```
+
+مسئول:
+
+* Shared Exceptions
+* Shared Permissions
+* Utility Functions
+* Common Backend Logic
+
+---
+
+# ⚡ Realtime
+
+`realtime/` نیز Domain App نیست.
+
+```text
+realtime/
+├── __init__.py
+├── routing.py
+└── consumers.py
+```
+
+مسئول:
+
+* Channels Routing
+* WebSocket Consumers مشترک
+* ارتباطات Real-time
+
+Consumerهای اصلی سیستم:
+
+```text
+LocationConsumer
+AuctionConsumer
+SafetyConsumer
+```
+
+---
+
+# 🎨 Frontend
+
+Frontend با:
+
+```text
+React + Vite
+```
+
+ساخته شده است.
+
+## ساختار
+
+```text
+frontend/
+└── src/
+    │
+    ├── components/
+    │   ├── common/
+    │   ├── auth/
+    │   ├── map/
+    │   ├── auction/
+    │   ├── trip/
+    │   └── safety/
+    │
+    ├── pages/
+    │   ├── auth/
+    │   ├── driver/
+    │   └── passenger/
+    │
+    ├── layouts/
+    │
+    ├── services/
+    │   ├── api/
+    │   │   └── client.js
+    │   └── auth/
+    │       └── authService.js
+    │
+    ├── hooks/
+    │   └── useAuth.js
+    │
+    ├── utils/
+    │   └── constants.js
+    │
+    └── App.jsx
+```
+
+### Components
+
+کامپوننت‌های مشترک:
+
+```text
+components/common/
+```
+
+احراز هویت:
+
+```text
+components/auth/
+```
+
+نقشه:
+
+```text
+components/map/
+```
+
+Auction:
+
+```text
+components/auction/
+```
+
+Trip:
+
+```text
+components/trip/
+```
+
+Safety:
+
+```text
+components/safety/
+```
+
+### Pages
+
+صفحات Authentication:
+
+```text
+pages/auth/
+```
+
+صفحات Driver:
+
+```text
+pages/driver/
+```
+
+صفحات Passenger:
+
+```text
+pages/passenger/
+```
+
+### Services
+
+ارتباط با Backend:
+
+```text
+services/api/client.js
+```
+
+مدیریت Authentication:
+
+```text
+services/auth/authService.js
+```
+
+### Hooks
+
+```text
+hooks/useAuth.js
+```
+
+برای مدیریت وضعیت Authentication در Frontend.
+
+---
+
+# 🔐 Authentication
+
+Backend از JWT استفاده می‌کند.
+
+```text
+Frontend
+   │
+   │ Bearer Token
+   ▼
+Django REST Framework
+   │
+   ▼
+SimpleJWT
+```
+
+تنظیمات اصلی:
+
+```text
+Access Token
+Refresh Token
+Bearer Authentication
+```
+
+---
+
+# 🔄 جریان داده اصلی
 
 ```mermaid
 sequenceDiagram
-    participant D as 🚗 راننده
-    participant S as ⚙️ سیستم
-    participant P as 🧍 مسافر
+    participant D as 🚗 Driver
+    participant S as ⚙️ Hamsuo
+    participant P as 🧍 Passenger
 
-    D->>S: ثبت Intent (مقصد)
-    S->>S: قفل مقصد (غیرقابل تغییر)
-    S->>S: بررسی Eligibility (Trust + Policy)
-    S->>S: فعال‌سازی Auction
-    S-->>P: Broadcast زنده روی نقشه (Channels)
-    P->>S: مشاهده و انتخاب گزینه حراج
-    S->>S: محاسبه Compatibility Score
-    S->>S: ایجاد Trip
-    S->>S: شروع Live Tracking Session
+    D->>S: ثبت Driver Intent
+    S->>S: Lock Destination
+    S->>S: Eligibility Check
+    S->>S: Activate Auction
+    S-->>P: Broadcast Active Auction
+    P->>S: مشاهده Auction
+    P->>S: انتخاب Auction
+    S->>S: Compatibility Score
+    S->>S: Create Trip
+    S->>S: Start Live Tracking
+
     loop طول سفر
-        S->>S: GPS ping → بررسی انحراف مسیر
-        S-->>P: نوتیفیکیشن ایمنی هر ۵ دقیقه
+        D->>S: GPS Ping
+        S->>S: Route Deviation Check
+        S-->>P: Safety Notification
     end
-    S->>S: پایان سفر → Settlement + Refund پلکانی
+
+    S->>S: End Trip
+    S->>S: Settlement
+    S->>S: Refund Calculation
 ```
 
 ---
 
-## ⚡ لایه Real-time
+# ⚡ لایه Real-time
 
-### Django Channels Consumers
+## `LocationConsumer`
 
-| Consumer | وظیفه |
-|---|---|
-| `LocationConsumer` | دریافت GPS ping، broadcast به گروه Trip |
-| `AuctionConsumer` | Broadcast لحظه‌ای حراج‌های فعال به مسافران در محدوده |
-| `SafetyConsumer` | مدیریت نوتیفیکیشن ۵دقیقه‌ای و SOS |
+مسئول:
 
-### نقش‌های Redis
-
-```
-┌─────────────────────────────────────┐
-│              Redis                   │
-├─────────────────────────────────────┤
-│ 1. Channel Layer (برای Channels)     │
-│ 2. GEO Cache (موقعیت لحظه‌ای رانندگان)│
-│ 3. Celery Broker                     │
-│ 4. TTL (انقضای خودکار آگهی‌های حراج)  │
-└─────────────────────────────────────┘
-```
-
-> 💡 **بهینه‌سازی کلیدی:** برای query "راننده‌های نزدیک به مسیر"، ابتدا از `GEOADD`/`GEOSEARCH` ردیس برای فیلتر اولیه استفاده کن و فقط برای محاسبه دقیق Compatibility Score سراغ PostGIS برو. این ترکیب بار روی دیتابیس اصلی را به‌شدت کاهش می‌دهد.
+* دریافت GPS Ping
+* ذخیره آخرین موقعیت
+* Broadcast موقعیت به Trip Group
+* بررسی اولیه Route Deviation
 
 ---
 
-## ⏱️ Celery Tasks کلیدی
+## `AuctionConsumer`
 
-| Task | تناوب/تریگر | کار |
-|---|---|---|
-| `check_route_deviation` | هر N ثانیه در طول سفر | مقایسه موقعیت واقعی با مسیر مورد انتظار |
-| `send_safety_checkin` | هر ۵ دقیقه | ارسال نوتیفیکیشن ایمنی به مسافر |
-| `expire_auctions` | هر دقیقه | غیرفعال کردن حراج‌های منقضی |
-| `reset_daily_quota` | نیمه‌شب (cron) | ریست سهمیه روزانه راننده‌ها |
-| `calculate_refund` | پایان سفر | اعمال Refund پلکانی طبق policy |
-| `detect_anomaly_patterns` | دوره‌ای | تحلیل رفتار غیرعادی راننده/مسافر |
+مسئول:
+
+* Broadcast حراج‌های فعال
+* نمایش فرصت‌های نزدیک به Passenger
+* به‌روزرسانی لحظه‌ای Auction
 
 ---
 
-## 🗄️ مدل داده
+## `SafetyConsumer`
 
-<details>
-<summary><b>مشاهده ساختار مدل‌ها (سطح بالا)</b></summary>
+مسئول:
 
+* Safety Notifications
+* SOS
+* هشدارهای امنیتی
+* وضعیت Live Tracking
+
+---
+
+# 🔴 Redis
+
+Redis در معماری Hamsuo چند نقش دارد:
+
+```text
+┌─────────────────────────────────────────┐
+│                  Redis                  │
+├─────────────────────────────────────────┤
+│ 1. Django Channels Channel Layer       │
+│ 2. Driver Live Location / GEO Cache    │
+│ 3. Celery Broker                        │
+│ 4. Auction TTL                          │
+│ 5. Cache                                │
+└─────────────────────────────────────────┘
 ```
-User (accounts)
- ├── DriverProfile
- └── PassengerProfile
 
+برای پیدا کردن رانندگان نزدیک:
+
+```text
+GEOADD
+GEOSEARCH
+```
+
+به‌عنوان فیلتر اولیه استفاده می‌شوند.
+
+سپس محاسبات دقیق‌تر جغرافیایی با:
+
+```text
+PostGIS
+```
+
+انجام می‌شود.
+
+---
+
+# ⏱️ Celery Tasks
+
+| Task                      | Trigger    | وظیفه               |
+| ------------------------- | ---------- | ------------------- |
+| `check_route_deviation`   | حین سفر    | بررسی انحراف مسیر   |
+| `send_safety_checkin`     | هر ۵ دقیقه | Safety Check        |
+| `expire_auctions`         | هر دقیقه   | منقضی کردن Auction  |
+| `reset_daily_quota`       | نیمه‌شب    | Reset سهمیه         |
+| `calculate_refund`        | پایان سفر  | محاسبه Refund       |
+| `detect_anomaly_patterns` | دوره‌ای    | تشخیص رفتار غیرعادی |
+
+---
+
+# 🗄️ مدل داده
+
+## User
+
+```text
+User
+├── DriverProfile
+└── PassengerProfile
+```
+
+---
+
+## DriverIntent
+
+```text
 DriverIntent
- ├── driver              → FK(User)
- ├── origin_point        → PointField (PostGIS)
- ├── destination_point   → PointField
- ├── locked_at
- └── status              → pending / locked / active / completed
-
-Auction
- ├── driver_intent       → FK
- ├── discount_percent
- ├── time_window
- ├── region_rule         → FK(policy.RegionRule)
- └── status
-
-Trip
- ├── auction             → FK, nullable (سفر معمولی خالیه)
- ├── driver, passenger(s)
- ├── route_polyline      → LineStringField
- └── status
-
-LiveTrackingSession
- ├── trip                → FK
- ├── last_ping_at
- └── deviation_flags     → JSON
-
-TrustScore
- ├── user                → FK
- ├── score
- └── history
-
-Settlement
- ├── trip                → FK
- ├── amount, refund_amount
- └── status
+├── driver → FK(User)
+├── origin_point → PointField
+├── destination_point → PointField
+├── locked_at
+└── status
 ```
 
-</details>
+Status:
+
+```text
+pending
+locked
+active
+completed
+```
 
 ---
 
-## 🗺️ نقشه راه پیاده‌سازی
+## Auction
+
+```text
+Auction
+├── driver_intent → FK
+├── discount_percent
+├── time_window → FK
+├── region_rule → FK
+└── status
+```
+
+---
+
+## Trip
+
+```text
+Trip
+├── auction → FK(nullable)
+├── driver
+├── passenger(s)
+├── route_polyline → LineStringField
+└── status
+```
+
+Auction برای سفرهایی که از سیستم Auction استفاده نمی‌کنند می‌تواند `null` باشد.
+
+---
+
+## LiveTrackingSession
+
+```text
+LiveTrackingSession
+├── trip → FK
+├── last_ping_at
+└── deviation_flags → JSON
+```
+
+---
+
+## TrustScore
+
+```text
+TrustScore
+├── user → FK
+├── score
+└── history
+```
+
+---
+
+## Settlement
+
+```text
+Settlement
+├── trip → FK
+├── amount
+├── refund_amount
+└── status
+```
+
+---
+
+# 🔒 اصول امنیتی و Business Logic
+
+### Locked Destination
+
+پس از Lock شدن مقصد:
+
+```text
+DriverIntent.destination
+```
+
+نباید به‌صورت عادی قابل تغییر باشد.
+
+این محدودیت باید در سطح:
+
+```text
+Application Layer
++
+Database Layer
+```
+
+در نظر گرفته شود.
+
+---
+
+### Compatibility Score
+
+منطق:
+
+```text
+compatibility_score()
+```
+
+باید در Service Layer قرار داشته باشد.
+
+نه:
+
+```text
+View
+```
+
+و نه:
+
+```text
+Model
+```
+
+تا در آینده امکان ارتقا به الگوریتم‌های پیشرفته‌تر یا ML وجود داشته باشد.
+
+---
+
+### Policy
+
+پارامترهایی مانند:
+
+```text
+Maximum Discount
+Allowed Time Window
+Region Rules
+Daily Quota
+```
+
+نباید Hardcode شوند.
+
+این پارامترها باید از:
+
+```text
+policy
+```
+
+خوانده شوند.
+
+---
+
+# 🗺️ نقشه راه پیاده‌سازی
 
 ```mermaid
 graph LR
-    A[فاز ۰<br/>اسکلت پروژه] --> B[فاز ۱<br/>Intent & Lock]
-    B --> C[فاز ۲<br/>Matching Engine]
-    C --> D[فاز ۳<br/>Auction ساده]
-    D --> E[فاز ۴<br/>Real-time]
-    E --> F[فاز ۵<br/>Safety Layer]
-    F --> G[فاز ۶<br/>Settlement & Trust]
-    G --> H[فاز ۷<br/>Policy Dashboard]
-    H --> I[فاز ۸<br/>دمو نهایی]
+    A[فاز ۰<br/>Project Skeleton]
+    --> B[فاز ۱<br/>Intent & Lock]
 
-    style A fill:#2d333b,color:#fff
-    style I fill:#238636,color:#fff
+    B --> C[فاز ۲<br/>Matching Engine]
+
+    C --> D[فاز ۳<br/>Auction]
+
+    D --> E[فاز ۴<br/>Real-time]
+
+    E --> F[فاز ۵<br/>Safety]
+
+    F --> G[فاز ۶<br/>Settlement & Trust]
+
+    G --> H[فاز ۷<br/>Policy Dashboard]
+
+    H --> I[فاز ۸<br/>Final Demo]
 ```
 
-| فاز | عنوان | توضیح |
-|:---:|---|---|
-| ۰ | اسکلت پروژه | Django project + apps خالی + مدل‌های اصلی + راه‌اندازی PostGIS |
-| ۱ | Intent & Lock | ثبت/قفل مقصد راننده (بدون real-time، فقط API + Admin) |
-| ۲ | Matching Engine | الگوریتم Route Compatibility (نسخه ساده: فاصله + جهت) |
-| ۳ | Auction ساده | ایجاد حراج، نمایش لیست به مسافر (polling ساده) |
-| ۴ | Real-time | افزودن Channels: ردیابی زنده + broadcast حراج |
-| ۵ | Safety Layer | نوتیفیکیشن ۵دقیقه‌ای، SOS، تشخیص انحراف مسیر |
-| ۶ | Settlement & Trust | پرداخت، Refund پلکانی، امتیازدهی |
-| ۷ | Policy Dashboard | پنل تنظیم پارامترها (اول Django Admin، بعد React) |
-| ۸ | دمو نهایی | سناریوی کامل end-to-end + داشبورد زنده روی نقشه |
+| فاز | عنوان              | توضیح                                          |
+| :-: | ------------------ | ---------------------------------------------- |
+|  ۰  | Project Skeleton   | ساختار Django + Apps + Core + Realtime + React |
+|  ۱  | Intent & Lock      | ثبت Intent و قفل مقصد                          |
+|  ۲  | Matching Engine    | Route Compatibility                            |
+|  ۳  | Auction            | ایجاد و نمایش Auction                          |
+|  ۴  | Real-time          | Channels + WebSocket                           |
+|  ۵  | Safety             | GPS + SOS + Route Deviation                    |
+|  ۶  | Settlement & Trust | Payment + Refund + Trust                       |
+|  ۷  | Policy Dashboard   | مدیریت Policy                                  |
+|  ۸  | Final Demo         | اجرای کامل End-to-End                          |
 
 ---
 
-## ✅ نکات مهم برای فاز کدنویسی
+# 🚀 اولویت پیاده‌سازی
 
-- [ ] منطق **Compatibility Score** را از ابتدا در یک `service layer` جدا بنویس (نه در view/model) تا بعداً قابل تست و ارتقا (حتی به ML) باشد.
-- [ ] `LockedDestination` باید در سطح دیتابیس هم غیرقابل تغییر باشد — با `immutable field pattern` یا یک جدول history جدا.
-- [ ] تمام پارامترهای Policy (فقس تخفیف، ساعت مجاز، سهمیه) را از روز اول در جدول‌های `policy` بگذار، نه hardcode.
-- [ ] برای دمو، اولویت با فازهای **۰ تا ۴** است — هسته اصلی تمایز محصول (`Driver Intent → Lock → Auction → Matching`) همین‌جاست.
+هسته اصلی تمایز Hamsuo این زنجیره است:
+
+```text
+Driver Intent
+      ↓
+Destination Lock
+      ↓
+Eligibility
+      ↓
+Auction
+      ↓
+Passenger Matching
+      ↓
+Compatibility Score
+      ↓
+Trip
+```
+
+بنابراین در فاز اولیه تمرکز روی این بخش‌هاست:
+
+```text
+accounts
+   ↓
+intent
+   ↓
+matching
+   ↓
+auction
+   ↓
+trip
+```
+
+سپس:
+
+```text
+realtime
+   ↓
+safety
+   ↓
+trust
+   ↓
+settlement
+   ↓
+anomaly
+   ↓
+policy dashboard
+```
+
+---
+
+# 📌 وضعیت فعلی پروژه
+
+## Backend
+
+### انجام شده
+
+* [x] Django Project
+* [x] Project Package با نام `Hamsuo`
+* [x] `settings.py`
+* [x] `urls.py`
+* [x] `asgi.py`
+* [x] `wsgi.py`
+* [x] `apps/`
+* [x] `accounts`
+* [x] `intent`
+* [x] `matching`
+* [x] `auction`
+* [x] `trip`
+* [x] `safety`
+* [x] `trust`
+* [x] `settlement`
+* [x] `anomaly`
+* [x] `policy`
+* [x] `core`
+* [x] `realtime`
+* [x] فایل‌های پایه Domain Apps
+
+### زیرساخت تعریف‌شده
+
+* [x] Django REST Framework
+* [x] JWT
+* [x] django-filter
+* [x] CORS
+* [x] Channels
+* [x] Redis Configuration
+* [x] Celery Configuration
+* [x] Django Redis Cache
+* [x] PostgreSQL Configuration
+
+### هنوز باید پیاده‌سازی شود
+
+* [ ] Custom User Model
+* [ ] Domain Models
+* [ ] PostGIS Setup
+* [ ] Database Migrations
+* [ ] REST API
+* [ ] Matching Engine
+* [ ] Auction Logic
+* [ ] Channels Consumers
+* [ ] Celery Tasks
+* [ ] Safety Layer
+* [ ] Settlement
+* [ ] Trust System
+* [ ] Policy System
+
+---
+
+# 🎨 Frontend
+
+### انجام شده
+
+* [x] React
+* [x] Vite
+* [x] Axios
+* [x] React Router
+* [x] Components Structure
+* [x] Pages Structure
+* [x] Layouts Structure
+* [x] Services Structure
+* [x] Hooks Structure
+* [x] Utils Structure
+* [x] API Client Structure
+* [x] Authentication Service Structure
+* [x] Basic Routing
+
+### ساختار فعلی
+
+```text
+src/
+├── components/
+│   ├── common/
+│   ├── auth/
+│   ├── map/
+│   ├── auction/
+│   ├── trip/
+│   └── safety/
+│
+├── pages/
+│   ├── auth/
+│   ├── driver/
+│   └── passenger/
+│
+├── layouts/
+│
+├── services/
+│   ├── api/
+│   │   └── client.js
+│   └── auth/
+│       └── authService.js
+│
+├── hooks/
+│   └── useAuth.js
+│
+├── utils/
+│   └── constants.js
+│
+└── App.jsx
+```
+
+### هنوز باید پیاده‌سازی شود
+
+* [ ] Authentication UI
+* [ ] Driver Dashboard
+* [ ] Passenger Dashboard
+* [ ] Map UI
+* [ ] Driver Intent UI
+* [ ] Auction UI
+* [ ] Trip UI
+* [ ] Live Tracking UI
+* [ ] Safety UI
+* [ ] API Integration
+* [ ] WebSocket Integration
+
+---
+
+# 🧭 Architecture Principle
+
+Hamsuo از ابتدا باید به‌صورت **Domain-Oriented Architecture** توسعه داده شود.
+
+هر Domain مسئول منطق خودش است:
+
+```text
+accounts       → Identity
+intent         → Driver Intent
+matching       → Route Compatibility
+auction        → Auction
+trip           → Trip Lifecycle
+safety         → Safety
+trust          → Trust
+settlement     → Financial Settlement
+anomaly        → Anomaly Detection
+policy         → Business Rules
+```
+
+و زیرساخت‌های مشترک:
+
+```text
+core           → Shared Backend Infrastructure
+realtime       → WebSocket / Channels Infrastructure
+Hamsuo         → Django Project Configuration
+```
+
+این تفکیک باعث می‌شود Business Logic سیستم به‌مرور قابل توسعه، تست و جایگزینی باشد.
 
 ---
 
 <div align="center">
 
-**HAMSUO** — از مسیر خالی تا سفر امن
+## 🚗 HAMSUO
+
+### Driver Intent → Route Lock → Passenger Matching
+
+**از مسیر خالی تا سفر امن**
 
 </div>
