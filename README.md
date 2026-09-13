@@ -1079,6 +1079,7 @@ policy dashboard
 
 ---
 
+````markdown
 # 📌 وضعیت فعلی پروژه
 
 ## Backend
@@ -1118,21 +1119,94 @@ policy dashboard
 * [x] Django Redis Cache
 * [x] PostgreSQL Configuration
 
+### System Prerequisites
+
+موارد زیر باید روی سیستم توسعه‌دهنده نصب و آماده باشند:
+
+* [x] Python 3.13
+* [x] PostgreSQL
+* [x] GDAL
+* [x] GEOS
+* [x] PostGIS
+* [x] Redis
+* [x] Node.js / npm
+
+### Domain Models پیاده‌سازی‌شده
+
+#### `accounts`
+* [x] `User`
+* [x] `DriverProfile`
+* [x] `PassengerProfile`
+
+#### `intent`
+* [x] `DriverIntent`
+* [x] `LockedDestination`
+
+#### `matching`
+* [x] Domain Structure
+* [ ] Models — فعلاً نیاز نیست
+* [ ] `compatibility_score()`
+* [ ] `route_overlap()`
+
+#### `auction`
+* [x] `Auction`
+* [x] `AuctionOffer`
+* [x] `DailyQuota`
+
+#### `trip`
+* [x] `Trip`
+* [x] `TripPassenger`
+
+#### `safety`
+* [x] `LiveTrackingSession`
+* [x] `SafetyAlert`
+* [x] `SOSEvent`
+
+#### `trust`
+* [x] `TrustScore`
+* [x] `DriverRating`
+
+#### `settlement`
+* [x] `Payment`
+* [x] `RefundPolicy`
+* [x] `Settlement`
+
+#### `anomaly`
+* [x] Domain Structure
+* [ ] Models — فعلاً نیاز نیست
+* [ ] Anomaly Detection Logic
+
+#### `policy`
+* [x] `TimeWindow`
+* [x] `RegionRule`
+* [x] `DiscountCap`
+
+### وضعیت فعلی
+
+```text
+Project Skeleton        ✅
+Domain Models           ✅
+Intent & Lock           ⏳ NEXT
+````
+
+تمام Domain Modelهای موردنیاز معماری فعلی پیاده‌سازی شده‌اند.
+
+`matching` و `anomaly` فعلاً بدون Model باقی می‌مانند و منطق آن‌ها در Service Layer پیاده‌سازی خواهد شد.
+
 ### هنوز باید پیاده‌سازی شود
 
-* [ ] Custom User Model
-* [ ] Domain Models
 * [ ] PostGIS Setup
-* [ ] Database Migrations
 * [ ] REST API
+* [ ] Intent & Lock Services
 * [ ] Matching Engine
 * [ ] Auction Logic
 * [ ] Channels Consumers
 * [ ] Celery Tasks
 * [ ] Safety Layer
-* [ ] Settlement
+* [ ] Settlement Logic
 * [ ] Trust System
 * [ ] Policy System
+* [ ] Anomaly Detection
 
 ---
 

@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "django.contrib.gis",
 
     # Third-party
     "rest_framework",
@@ -120,7 +121,7 @@ TEMPLATES = [
 
 DATABASES = {
     "default": {
-        "ENGINE": "django.db.backends.postgresql",
+        "ENGINE": "django.contrib.gis.db.backends.postgis",
         "NAME": config("DB_NAME"),
         "USER": config("DB_USER"),
         "PASSWORD": config("DB_PASSWORD"),
@@ -304,7 +305,20 @@ EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
 
 
 # =========================================================
+# AUTH USER MODEL
+# =========================================================
+
+AUTH_USER_MODEL = "accounts.User"
+
+# =========================================================
 # Default Primary Key
 # =========================================================
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# =========================================================
+# GDAL & GEOS LIBRARY PATH
+# =========================================================
+
+GDAL_LIBRARY_PATH = "/opt/homebrew/opt/gdal/lib/libgdal.dylib"
+GEOS_LIBRARY_PATH = "/opt/homebrew/opt/geos/lib/libgeos_c.dylib"
