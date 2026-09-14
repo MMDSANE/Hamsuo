@@ -234,57 +234,330 @@ accounts/
     └── test_views.py
 ```
 
-مسئول:
+### مسئولیت
+
+اپلیکیشن `accounts` مسئول مدیریت هویت، حساب کاربری، احراز هویت، Profileها و دسترسی‌های کاربران HAMSUO است.
+
+مسئولیت‌های اصلی:
 
 * User Management
+* User Registration
+* Passenger Registration
+* Driver Application
 * Driver Profile
 * Passenger Profile
 * Admin Profile
-* Password Authentication
 * OTP Authentication
 * JWT Authentication
+* Role Management
 * Role-based Permissions
 * User Profile Management
+* Admin User Management
+* Admin Driver Application Review
 
-### Authentication
+---
 
-HAMSUO از دو روش Authentication پشتیبانی می‌کند:
+## User Roles
+
+کاربران HAMSUO دارای سه Role اصلی هستند:
 
 ```text
-Password Login
-       │
-       ▼
-PasswordAuthentication
-       │
-       ▼
-JWT
+DRIVER
+PASSENGER
+ADMIN
 ```
 
-و:
+ساختار User و Profileها:
 
 ```text
-OTP Request
-     │
-     ▼
-SMS.ir
-     │
-     ▼
+User
+├── PassengerProfile
+├── DriverProfile
+└── AdminProfile
+```
+
+هر کاربر در ابتدا به‌عنوان `PASSENGER` ایجاد می‌شود.
+
+تبدیل شدن به `DRIVER` از طریق Registration عمومی انجام نمی‌شود و نیازمند ارسال Driver Application و تأیید Admin است.
+
+---
+
+## Registration
+
+ثبت‌نام عمومی HAMSUO فقط با شماره تلفن انجام می‌شود.
+
+کاربر در زمان Registration نمی‌تواند Role انتخاب کند.
+
+```text
+Registration
+      │
+      ▼
+Phone Number
+      │
+      ▼
+Create User
+      │
+      ▼
+PASSENGER
+      │
+      ▼
+PassengerProfile
+      │
+      ▼
 OTP Verification
-     │
-     ▼
+      │
+      ▼
 JWT
 ```
 
-### Authentication Components
+اطلاعات تکمیلی Profile بعد از ورود توسط خود کاربر تکمیل می‌شود.
+
+Registration:
 
 ```text
-authentication/
-├── password.py
-├── otp.py
-└── jwt.py
+POST /api/accounts/auth/register/
 ```
 
-### OTP
+Body:
+
+```json
+{
+    "phone_number": "09xxxxxxxxx"
+}
+```
+
+کاربر جدید:
+
+```text
+role = PASSENGER
+is_phone_verified = false
+is_active = true
+```
+
+و برای او `PassengerProfile` ایجاد می‌شود.
+
+Admin از مسیر عمومی Registration ساخته نمی‌شود و ایجاد حساب Admin از مسیر مدیریتی انجام می‌شود.
+
+---
+
+## Passenger Registration
+
+تمام کاربران جدید ابتدا Passenger هستند.
+
+```text
+Phone Number
+     ↓
+User
+     ↓
+PASSENGER
+     ↓
+PassengerProfile
+```
+
+Passenger می‌تواند بعداً اطلاعات Profile خود را تکمیل کند.
+
+---
+
+## Driver Registration
+
+Driver مستقیماً از Registration عمومی ساخته نمی‌شود.
+
+Passenger در صورت تمایل می‌تواند درخواست Driver شدن ارسال کند:
+
+```text
+Passenger
+    ↓
+Driver Application
+    ↓
+Admin Review
+    ├── APPROVED
+    │      ↓
+    │   User → DRIVER
+    │      ↓
+    │   DriverProfile
+    │
+    └── REJECTED
+           ↓
+        User remains PASSENGER
+```
+
+اطلاعات Driver Application شامل:
+
+```text
+national_id
+license_number
+vehicle_plate
+vehicle_model
+vehicle_color
+```
+
+است.
+
+هر Application دارای وضعیت زیر است:
+
+```text
+PENDING
+APPROVED
+REJECTED
+```
+
+تا زمانی که Admin درخواست را تأیید نکرده باشد، Role کاربر تغییر نمی‌کند.
+
+---
+
+## Driver Application
+
+Passenger برای Driver شدن درخواست ارسال می‌کند:
+
+```text
+POST /api/accounts/driver/apply/
+```
+
+درخواست شامل اطلاعات خودرو و مدارک راننده است.
+
+پس از ثبت Application:
+
+```text
+User.role = PASSENGER
+Application.status = PENDING
+```
+
+باقی می‌ماند.
+
+### Admin Review
+
+Admin درخواست‌ها را مشاهده می‌کند:
+
+```text
+POST /api/accounts/admin/driver-applications/
+```
+
+Pagination از طریق Body انجام می‌شود:
+
+```json
+{
+    "page": 1,
+    "page_size": 20
+}
+```
+
+Response:
+
+```json
+{
+    "count": 47,
+    "page": 1,
+    "page_size": 20,
+    "results": []
+}
+```
+
+بررسی Application با یک Endpoint انجام می‌شود:
+
+```text
+POST /api/accounts/admin/driver-applications/review/
+```
+
+Approve:
+
+```json
+{
+    "application_id": "uuid",
+    "status": "approved"
+}
+```
+
+Reject:
+
+```json
+{
+    "application_id": "uuid",
+    "status": "rejected",
+    "rejection_reason": "مدارک خودرو ناقص است."
+}
+```
+
+در صورت Approve:
+
+```text
+DriverApplication
+        ↓
+APPROVED
+        ↓
+User.role = DRIVER
+        ↓
+DriverProfile
+```
+
+در صورت Reject:
+
+```text
+DriverApplication
+        ↓
+REJECTED
+        ↓
+User.role = PASSENGER
+```
+
+---
+
+# Authentication
+
+HAMSUO برای Passenger و Driver از Authentication مبتنی بر OTP استفاده می‌کند.
+
+```text
+Passenger / Driver
+        ↓
+Phone Number
+        ↓
+OTP
+        ↓
+JWT
+```
+
+Admin از Password Authentication استفاده می‌کند:
+
+```text
+Admin
+   ↓
+Phone Number + Password
+   ↓
+JWT
+```
+
+بنابراین Password برای Passenger و Driver در نظر گرفته نشده است.
+
+---
+
+## OTP Authentication
+
+فرآیند OTP:
+
+```text
+Phone Number
+     ↓
+Generate OTP
+     ↓
+Hash OTP
+     ↓
+Store OTPCode
+     ↓
+SMS.ir
+     ↓
+User submits OTP
+     ↓
+Verify Hash
+     ↓
+Check Expiration
+     ↓
+Check Attempts
+     ↓
+Mark OTP as Used
+     ↓
+Mark Phone as Verified
+     ↓
+JWT
+```
 
 OTPها:
 
@@ -293,13 +566,49 @@ OTPها:
 * دارای محدودیت تعداد تلاش هستند.
 * فقط یک‌بار قابل استفاده هستند.
 * دارای Request Cooldown هستند.
+* پس از Verification موفق مصرف می‌شوند.
 
-ارتباط با Provider پیامک در لایه مستقل قرار دارد:
+مدل OTP:
+
+```text
+OTPCode
+├── phone_number
+├── code_hash
+├── expires_at
+├── attempts
+├── is_used
+└── created_at
+```
+
+---
+
+## OTP Endpoints
+
+درخواست OTP:
+
+```text
+POST /api/accounts/auth/otp/request/
+```
+
+تأیید OTP:
+
+```text
+POST /api/accounts/auth/otp/verify/
+```
+
+پس از Verification موفق، کاربر JWT دریافت می‌کند.
+
+---
+
+## SMS Provider
+
+ارتباط با سرویس پیامک در یک سرویس مستقل قرار دارد:
 
 ```text
 backend/
 └── services/
     └── sms/
+        ├── __init__.py
         └── sms_service.py
 ```
 
@@ -309,26 +618,84 @@ Provider فعلی:
 SMS.ir
 ```
 
-### Profile API
+`OTPAuthentication` مستقیماً مسئول ارتباط با Provider نیست.
 
-کاربر احراز هویت‌شده می‌تواند پروفایل خود را دریافت و ویرایش کند:
-
-```text
-GET   /api/accounts/me/
-PATCH /api/accounts/me/
-```
-
-اطلاعات حساس و Role توسط کاربر قابل تغییر نیستند.
-
-### Role Permissions
-
-Roleهای اصلی:
+ساختار:
 
 ```text
-DRIVER
-PASSENGER
-ADMIN
+OTPAuthentication
+        ↓
+SmsService
+        ↓
+SMS.ir
 ```
+
+این جداسازی باعث می‌شود Provider پیامک در آینده بدون تغییر منطق Authentication قابل تعویض باشد.
+
+---
+
+# Password Authentication
+
+Password Authentication فقط برای حساب‌های Admin استفاده می‌شود.
+
+```text
+Phone Number + Password
+          ↓
+PasswordAuthentication
+          ↓
+User Validation
+          ↓
+Role Validation
+          ↓
+JWT
+```
+
+Endpoint:
+
+```text
+POST /api/accounts/auth/password/login/
+```
+
+Passenger و Driver برای Login نیازی به Password ندارند و از OTP استفاده می‌کنند.
+
+---
+
+# JWT Authentication
+
+پس از Authentication موفق، HAMSUO برای User یک Access Token و Refresh Token ایجاد می‌کند.
+
+JWT شامل اطلاعات اصلی زیر است:
+
+```text
+user_id
+phone_number
+role
+```
+
+Tokenها:
+
+```text
+Access Token
+Refresh Token
+```
+
+استفاده از APIهای محافظت‌شده:
+
+```text
+Authorization: Bearer <access_token>
+```
+
+ساخت JWT در:
+
+```text
+accounts/authentication/jwt.py
+```
+
+مدیریت می‌شود.
+
+---
+
+# Permissions
 
 Permissionهای Role-based در:
 
@@ -336,18 +703,301 @@ Permissionهای Role-based در:
 accounts/permissions.py
 ```
 
-مدیریت می‌شوند.
+قرار دارند.
+
+Permissionهای اصلی:
+
 ```text
+IsDriver
+IsPassenger
+IsAdmin
+IsDriverOrPassenger
+```
 
-مسئول:
+نمونه جریان:
 
-* User
-* Authentication
-* Driver Profile
-* Passenger Profile
-* Role Management
+```text
+Driver API
+    ↓
+IsAuthenticated
+    ↓
+IsDriver
+```
+
+یا:
+
+```text
+Admin API
+    ↓
+IsAuthenticated
+    ↓
+IsAdmin
+```
 
 ---
+
+# Profile API
+
+کاربر احراز هویت‌شده می‌تواند Profile خود را مشاهده و ویرایش کند:
+
+```text
+GET   /api/accounts/me/
+PATCH /api/accounts/me/
+```
+
+کاربر می‌تواند اطلاعات عمومی Profile خود را تغییر دهد.
+
+اطلاعات زیر توسط کاربر قابل تغییر نیستند:
+
+```text
+role
+is_active
+is_phone_verified
+```
+
+و سایر وضعیت‌های مدیریتی و امنیتی.
+
+---
+
+# Admin User Management
+
+Admin می‌تواند لیست کاربران سیستم را مشاهده کند:
+
+```text
+GET /api/accounts/admin/users/
+```
+
+این API از قابلیت‌های زیر پشتیبانی می‌کند:
+
+* نمایش تمام کاربران
+* فیلتر بر اساس Role
+* جستجو بر اساس شماره تلفن
+* جستجو بر اساس نام
+* جستجو بر اساس نام خانوادگی
+* Pagination
+
+نمونه Filter:
+
+```text
+?role=driver
+```
+
+یا:
+
+```text
+?search=0939
+```
+
+یا ترکیب آن‌ها.
+
+Pagination لیست User نیز به‌صورت API استاندارد انجام می‌شود.
+
+---
+
+## Admin User Detail
+
+Admin می‌تواند جزئیات یک User را دریافت کند.
+
+برای جلوگیری از قرار گرفتن ID در URL، شناسه User داخل Body ارسال می‌شود:
+
+```text
+POST /api/accounts/admin/users/detail/
+```
+
+Body:
+
+```json
+{
+    "user_id": "uuid"
+}
+```
+
+Response شامل اطلاعات کامل User و Profileهای مرتبط است:
+
+```text
+User
+├── PassengerProfile
+├── DriverProfile
+└── AdminProfile
+```
+
+---
+
+# API Design Convention
+
+در بخش Admin، برای عملیات‌هایی که نیاز به ارسال شناسه یا تنظیمات عملیاتی دارند، اطلاعات موردنیاز در Body ارسال می‌شوند.
+
+نمونه:
+
+```text
+POST /api/accounts/admin/users/detail/
+```
+
+```json
+{
+    "user_id": "uuid"
+}
+```
+
+و:
+
+```text
+POST /api/accounts/admin/driver-applications/review/
+```
+
+```json
+{
+    "application_id": "uuid",
+    "status": "approved"
+}
+```
+
+همچنین Pagination مربوط به لیست Driver Application از طریق Body انجام می‌شود:
+
+```json
+{
+    "page": 1,
+    "page_size": 20
+}
+```
+
+این قرارداد باعث می‌شود APIهای مورد استفاده توسط پنل Frontend ساختار یکپارچه و قابل پیش‌بینی داشته باشند.
+
+---
+
+# Account Flow
+
+جریان کامل Accounts در HAMSUO:
+
+```text
+                    Phone Number
+                         │
+                         ▼
+                  User Exists?
+                    /       \
+                  YES        NO
+                   │          │
+                   ▼          ▼
+                Login      Register
+                   │          │
+                   │          ▼
+                   │       PASSENGER
+                   │          │
+                   │          ▼
+                   │    PassengerProfile
+                   │          │
+                   └──────┬───┘
+                          │
+                          ▼
+                    OTP / Password
+                          │
+                          ▼
+                         JWT
+                          │
+                          ▼
+                    Profile Complete
+                          │
+                          ▼
+                 Want to become Driver?
+                       /       \
+                     NO         YES
+                     │           │
+                     │           ▼
+                     │    Driver Application
+                     │           │
+                     │           ▼
+                     │      Admin Review
+                     │        /      \
+                     │    APPROVE    REJECT
+                     │       │          │
+                     │       ▼          ▼
+                     │    DRIVER    PASSENGER
+                     │       │
+                     │       ▼
+                     │  DriverProfile
+                     │
+                     ▼
+                  HAMSUO APIs
+```
+
+---
+
+# Security Principles
+
+`accounts` باید این اصول را رعایت کند:
+
+* User نمی‌تواند Role خود را مستقیماً تغییر دهد.
+* Passenger نمی‌تواند مستقیماً خود را Driver کند.
+* Driver شدن فقط از طریق Driver Application انجام می‌شود.
+* تغییر Role فقط توسط Business Logic و پس از تأیید Admin انجام می‌شود.
+* Admin از Registration عمومی ساخته نمی‌شود.
+* OTP به‌صورت Plain Text در Database ذخیره نمی‌شود.
+* OTP دارای Expiration و Attempt Limit است.
+* OTP پس از استفاده مجدداً قابل استفاده نیست.
+* درخواست‌های OTP دارای Cooldown هستند.
+* APIهای مدیریتی فقط برای Admin قابل دسترسی هستند.
+* اطلاعات حساس Profile از طریق API عمومی قابل تغییر نیستند.
+
+---
+
+# Accounts API Summary
+
+```text
+Authentication
+────────────────────────────────────────
+
+POST /api/accounts/auth/register/
+POST /api/accounts/auth/otp/request/
+POST /api/accounts/auth/otp/verify/
+POST /api/accounts/auth/password/login/
+
+
+Profile
+────────────────────────────────────────
+
+GET   /api/accounts/me/
+PATCH /api/accounts/me/
+
+
+Driver Application
+────────────────────────────────────────
+
+POST /api/accounts/driver/apply/
+
+
+Admin
+────────────────────────────────────────
+
+POST /api/accounts/admin/driver-applications/
+POST /api/accounts/admin/driver-applications/review/
+
+GET  /api/accounts/admin/users/
+POST /api/accounts/admin/users/detail/
+```
+
+---
+
+# Final Responsibility
+
+در نهایت `accounts` مسئول این بخش‌هاست:
+
+* User Management
+* User Registration
+* Passenger Registration
+* Driver Application
+* Driver Profile
+* Passenger Profile
+* Admin Profile
+* OTP Authentication
+* Admin Password Authentication
+* JWT Authentication
+* Role Management
+* Role-based Permissions
+* User Profile Management
+* Admin User Management
+* Admin Driver Application Review
+
+و پس از تکمیل این بخش، سایر Domainهای HAMSUO می‌توانند از User و Roleهای تعریف‌شده توسط `accounts` استفاده کنند.
 
 ## `intent`
 
@@ -1350,6 +2000,9 @@ policy dashboard
 * [x] `JWT Authentication`
 * [x] `Role Permissions`
 * [x] `Profile API`
+* [x] `Driver Registration`
+* [x] `Passenger Registration`
+* [x] `Registration API`
 
 #### `intent`
 * [x] `DriverIntent`

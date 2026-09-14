@@ -36,7 +36,6 @@ class UserManager(BaseUserManager):
 
 
 class User(AbstractBaseUser, PermissionsMixin):
-
     class Role(models.TextChoices):
         DRIVER = "driver", "Driver"
         PASSENGER = "passenger", "Passenger"
@@ -203,6 +202,84 @@ class PassengerProfile(models.Model):
     def __str__(self):
         return f"Passenger: {self.user.phone_number}"
 
+
+class DriverApplication(models.Model):
+    """
+    درخواست تبدیل شدن Passenger به Driver.
+
+    کاربر ابتدا به‌عنوان Passenger ثبت‌نام می‌کند.
+    سپس در صورت تمایل درخواست Driver شدن می‌دهد.
+
+    وضعیت درخواست:
+        PENDING  -> در انتظار بررسی Admin
+        APPROVED -> تأیید شده
+        REJECTED -> رد شده
+
+    تا زمانی که درخواست تأیید نشده باشد،
+    کاربر همچنان Passenger باقی می‌ماند.
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "در انتظار بررسی"
+        APPROVED = "approved", "تأیید شده"
+        REJECTED = "rejected", "رد شده"
+
+    id = models.UUIDField(
+        primary_key=True,
+        default=uuid.uuid4,
+        editable=False,
+    )
+
+    user = models.OneToOneField(
+        User,
+        on_delete=models.CASCADE,
+        related_name="driver_application",
+    )
+
+    national_id = models.CharField(
+        max_length=10,
+    )
+
+    license_number = models.CharField(
+        max_length=50,
+    )
+
+    vehicle_plate = models.CharField(
+        max_length=20,
+    )
+
+    vehicle_model = models.CharField(
+        max_length=100,
+    )
+
+    vehicle_color = models.CharField(
+        max_length=50,
+    )
+
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+
+    rejection_reason = models.TextField(
+        blank=True,
+        null=True,
+    )
+
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+    )
+
+    updated_at = models.DateTimeField(
+        auto_now=True,
+    )
+
+    class Meta:
+        db_table = "accounts_driver_application"
+
+    def __str__(self):
+        return f"Driver Application: {self.user.phone_number}"
 
 
 class OTPCode(models.Model):

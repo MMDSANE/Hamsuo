@@ -1,7 +1,7 @@
 from django.utils import timezone
 from rest_framework import serializers
 
-from .models import User, DriverProfile, PassengerProfile, AdminProfile
+from .models import User, DriverProfile, PassengerProfile, AdminProfile, DriverApplication
 
 
 class DriverProfileSerializer(serializers.ModelSerializer):
@@ -190,3 +190,242 @@ class VerifyOTPSerializer(serializers.Serializer):
         max_length=6,
         min_length=6,
     )
+
+
+class RegisterSerializer(serializers.Serializer):
+    """
+    Serializer ثبت‌نام اولیه کاربر.
+
+    ثبت‌نام در HAMSUO فقط با شماره تلفن انجام می‌شود.
+    کاربر در زمان ثبت‌نام Role انتخاب نمی‌کند.
+
+    تمام کاربران جدید ابتدا Passenger هستند.
+    اطلاعات تکمیلی پروفایل بعد از ورود توسط خود کاربر تکمیل می‌شود.
+    """
+
+    phone_number = serializers.CharField(
+        max_length=20,
+    )
+
+    def validate_phone_number(self, value):
+        """
+        بررسی می‌کند که شماره تلفن قبلاً ثبت نشده باشد.
+        """
+
+        if User.objects.filter(
+                phone_number=value,
+        ).exists():
+            raise serializers.ValidationError(
+                "این شماره تلفن قبلاً ثبت‌نام کرده است."
+            )
+
+        return value
+
+
+class DriverApplicationSerializer(serializers.ModelSerializer):
+    """
+    Serializer درخواست Driver شدن.
+
+    Passenger اطلاعات موردنیاز راننده را ارسال می‌کند.
+    وضعیت Application توسط سیستم مدیریت می‌شود
+    و کاربر اجازه تغییر آن را ندارد.
+    """
+
+    class Meta:
+        model = DriverApplication
+
+        fields = [
+            "id",
+            "national_id",
+            "license_number",
+            "vehicle_plate",
+            "vehicle_model",
+            "vehicle_color",
+            "status",
+            "rejection_reason",
+            "created_at",
+            "updated_at",
+        ]
+
+        read_only_fields = [
+            "id",
+            "status",
+            "rejection_reason",
+            "created_at",
+            "updated_at",
+        ]
+
+    def validate_national_id(self, value):
+        """
+        کد ملی باید دقیقاً ۱۰ رقم باشد.
+        """
+
+        if not value.isdigit() or len(value) != 10:
+            raise serializers.ValidationError(
+                "کد ملی باید دقیقاً ۱۰ رقم باشد."
+            )
+
+        return value
+
+
+class DriverApplicationListRequestSerializer(serializers.Serializer):
+    """
+    Serializer دریافت تنظیمات لیست درخواست‌های Driver.
+
+    Pagination از طریق Body کنترل می‌شود
+    و هیچ پارامتری داخل URL قرار نمی‌گیرد.
+    """
+
+    page = serializers.IntegerField(
+        required=False,
+        default=1,
+        min_value=1,
+    )
+
+    page_size = serializers.IntegerField(
+        required=False,
+        default=20,
+        min_value=1,
+        max_value=100,
+    )
+
+
+class DriverApplicationReviewSerializer(serializers.Serializer):
+    """
+    Serializer بررسی درخواست Driver توسط Admin.
+
+    Admin می‌تواند درخواست را:
+    - approved
+    - rejected
+
+    کند.
+
+    شناسه درخواست نیز از داخل Body دریافت می‌شود.
+    در صورت Reject شدن، دلیل رد درخواست الزامی است.
+    """
+
+    application_id = serializers.UUIDField()
+
+    status = serializers.ChoiceField(
+        choices=[
+            DriverApplication.Status.APPROVED,
+            DriverApplication.Status.REJECTED,
+        ]
+    )
+
+    rejection_reason = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+    )
+
+    def validate(self, attrs):
+        """
+        بررسی اطلاعات نهایی Review.
+
+        اگر درخواست Reject شود،
+        دلیل رد الزامی است.
+
+        اگر درخواست Approve شود،
+        دلیل رد حذف می‌شود.
+        """
+
+        if (
+                attrs["status"]
+                == DriverApplication.Status.REJECTED
+                and not attrs.get("rejection_reason")
+        ):
+            raise serializers.ValidationError(
+                {
+                    "rejection_reason": (
+                        "برای رد درخواست، دلیل رد الزامی است."
+                    )
+                }
+            )
+
+        if (
+                attrs["status"]
+                == DriverApplication.Status.APPROVED
+        ):
+            attrs["rejection_reason"] = None
+
+        return attrs
+
+
+class AdminUserListSerializer(serializers.ModelSerializer):
+    """
+    Serializer نمایش کاربران در پنل Admin.
+
+    اطلاعات پایه User را برای نمایش در جدول کاربران
+    در اختیار Frontend قرار می‌دهد.
+    """
+
+    class Meta:
+        model = User
+
+        fields = [
+            "id",
+            "phone_number",
+            "first_name",
+            "last_name",
+            "role",
+            "is_phone_verified",
+            "is_active",
+            "created_at",
+            "updated_at",
+        ]
+
+        read_only_fields = fields
+
+
+class AdminUserDetailSerializer(serializers.ModelSerializer):
+    """
+    Serializer نمایش جزئیات کامل User برای Admin.
+
+    اطلاعات User و Profileهای مرتبط را
+    برای نمایش در پنل مدیریت برمی‌گرداند.
+    """
+
+    passenger_profile = PassengerProfileSerializer(
+        read_only=True,
+    )
+
+    driver_profile = DriverProfileSerializer(
+        read_only=True,
+    )
+
+    admin_profile = AdminProfileSerializer(
+        read_only=True,
+    )
+
+    class Meta:
+        model = User
+
+        fields = [
+            "id",
+            "phone_number",
+            "first_name",
+            "last_name",
+            "birth_date",
+            "gender",
+            "role",
+            "is_phone_verified",
+            "is_active",
+            "is_staff",
+            "created_at",
+            "updated_at",
+            "passenger_profile",
+            "driver_profile",
+            "admin_profile",
+        ]
+
+        read_only_fields = fields
+
+
+class AdminUserDetailRequestSerializer(serializers.Serializer):
+    """
+    Serializer دریافت اطلاعات موردنیاز
+    برای نمایش جزئیات یک User توسط Admin.
+    """
+
+    user_id = serializers.UUIDField()

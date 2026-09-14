@@ -46,6 +46,7 @@ from .models import (
     DriverProfile,
     PassengerProfile,
     AdminProfile,
+    DriverApplication,
 )
 
 
@@ -77,13 +78,13 @@ class AccountService:
     @staticmethod
     @transaction.atomic
     def create_user(
-        phone_number,
-        role,
-        password=None,
-        first_name="",
-        last_name="",
-        birth_date=None,
-        gender=None,
+            phone_number,
+            role,
+            password=None,
+            first_name="",
+            last_name="",
+            birth_date=None,
+            gender=None,
     ):
         """
         ساخت User جدید و ایجاد Profile متناسب با Role.
@@ -180,7 +181,6 @@ class AccountService:
 
             # بررسی می‌کنیم فیلد موردنظر اجازه‌ی ویرایش دارد یا خیر
             if field not in AccountService.ALLOWED_UPDATE_FIELDS:
-
                 # در صورت ارسال فیلد غیرمجاز، عملیات را متوقف می‌کنیم
                 raise ValueError(
                     f"فیلد {field} قابل ویرایش نیست."
@@ -194,7 +194,6 @@ class AccountService:
 
         # اگر حداقل یک فیلد تغییر کرده باشد
         if updated_fields:
-
             # updated_at را نیز هنگام ذخیره تغییر می‌دهیم
             updated_fields.append("updated_at")
 
@@ -218,19 +217,16 @@ class AccountService:
 
         # اگر User یک Driver باشد
         if user.role == User.Role.DRIVER:
-
             # DriverProfile مربوط به User را برمی‌گردانیم
             return getattr(user, "driver_profile", None)
 
         # اگر User یک Passenger باشد
         if user.role == User.Role.PASSENGER:
-
             # PassengerProfile مربوط به User را برمی‌گردانیم
             return getattr(user, "passenger_profile", None)
 
         # اگر User یک Admin باشد
         if user.role == User.Role.ADMIN:
-
             # AdminProfile مربوط به User را برمی‌گردانیم
             return getattr(user, "admin_profile", None)
 
@@ -271,7 +267,6 @@ class AccountService:
 
             # بررسی می‌کنیم فیلد موردنظر اجازه‌ی ویرایش دارد یا خیر
             if field not in AccountService.DRIVER_PROFILE_UPDATE_FIELDS:
-
                 # در صورت ارسال فیلد غیرمجاز، عملیات را متوقف می‌کنیم
                 raise ValueError(
                     f"فیلد {field} قابل ویرایش نیست."
@@ -285,7 +280,6 @@ class AccountService:
 
         # اگر حداقل یک فیلد تغییر کرده باشد
         if updated_fields:
-
             # updated_at را نیز هنگام ذخیره تغییر می‌دهیم
             updated_fields.append("updated_at")
 
@@ -360,3 +354,196 @@ class AccountService:
 
         # AdminProfile را برمی‌گردانیم
         return profile
+
+    @staticmethod
+    @transaction.atomic
+    def register_user(phone_number):
+        """
+        ایجاد حساب کاربری جدید.
+
+        Registration در HAMSUO فقط با شماره تلفن انجام می‌شود.
+
+        کاربر جدید:
+            1. یک User دریافت می‌کند.
+            2. به‌صورت پیش‌فرض Passenger است.
+            3. PassengerProfile برای او ساخته می‌شود.
+            4. شماره تلفن هنوز تأیید نشده است.
+            5. اطلاعات تکمیلی بعداً توسط خود کاربر تکمیل می‌شود.
+
+        Driver شدن در مرحله Registration انجام نمی‌شود.
+        کاربر بعداً از داخل حساب خود درخواست Driver شدن می‌دهد.
+        """
+
+        # شماره تلفن نباید قبلاً ثبت شده باشد.
+        if User.objects.filter(
+                phone_number=phone_number,
+        ).exists():
+            raise ValueError(
+                "این شماره تلفن قبلاً ثبت‌نام کرده است."
+            )
+
+        # ساخت User جدید.
+        user = User.objects.create(
+            phone_number=phone_number,
+            role=User.Role.PASSENGER,
+            is_phone_verified=False,
+            is_active=True,
+        )
+
+        # ساخت PassengerProfile برای تمام کاربران جدید.
+        PassengerProfile.objects.create(
+            user=user,
+        )
+
+        return user
+
+    @staticmethod
+    @transaction.atomic
+    def apply_for_driver(
+            user,
+            national_id,
+            license_number,
+            vehicle_plate,
+            vehicle_model,
+            vehicle_color,
+    ):
+        """
+        ثبت درخواست Driver شدن توسط Passenger.
+
+        فرآیند:
+
+        1. بررسی می‌کند User احراز هویت شده باشد.
+        2. بررسی می‌کند User فعلاً Passenger باشد.
+        3. بررسی می‌کند درخواست فعال قبلی نداشته باشد.
+        4. DriverApplication جدید ایجاد می‌کند.
+        5. User همچنان Passenger باقی می‌ماند.
+
+        تغییر Role فقط بعد از تأیید Admin انجام خواهد شد.
+        """
+
+        # فقط Passenger می‌تواند درخواست Driver شدن بدهد.
+        if user.role != User.Role.PASSENGER:
+            raise ValueError(
+                "فقط Passenger می‌تواند درخواست Driver شدن بدهد."
+            )
+
+        # اگر درخواست قبلی وجود داشته باشد، اجازه ایجاد درخواست جدید نمی‌دهیم.
+        existing_application = DriverApplication.objects.filter(
+            user=user,
+        ).first()
+
+        if existing_application:
+            if existing_application.status == DriverApplication.Status.PENDING:
+                raise ValueError(
+                    "درخواست Driver شما در حال بررسی است."
+                )
+
+            if existing_application.status == DriverApplication.Status.APPROVED:
+                raise ValueError(
+                    "این کاربر قبلاً به‌عنوان Driver تأیید شده است."
+                )
+
+            # اگر درخواست قبلی رد شده باشد،
+            # فعلاً همان درخواست را به‌روزرسانی می‌کنیم.
+            existing_application.national_id = national_id
+            existing_application.license_number = license_number
+            existing_application.vehicle_plate = vehicle_plate
+            existing_application.vehicle_model = vehicle_model
+            existing_application.vehicle_color = vehicle_color
+            existing_application.status = DriverApplication.Status.PENDING
+            existing_application.rejection_reason = None
+
+            existing_application.save()
+
+            return existing_application
+
+        # ایجاد درخواست جدید Driver شدن.
+        application = DriverApplication.objects.create(
+            user=user,
+            national_id=national_id,
+            license_number=license_number,
+            vehicle_plate=vehicle_plate,
+            vehicle_model=vehicle_model,
+            vehicle_color=vehicle_color,
+        )
+
+        return application
+
+    @staticmethod
+    @transaction.atomic
+    def review_driver_application(
+            application,
+            status,
+            rejection_reason=None,
+    ):
+        """
+        بررسی درخواست Driver توسط Admin.
+
+        بر اساس تصمیم Admin:
+
+        APPROVED:
+            User به Driver تبدیل می‌شود
+            و DriverProfile ساخته می‌شود.
+
+        REJECTED:
+            درخواست رد می‌شود
+            و User همچنان Passenger باقی می‌ماند.
+        """
+
+        # فقط درخواست‌های Pending قابل بررسی هستند.
+        if application.status != DriverApplication.Status.PENDING:
+            raise ValueError(
+                "فقط درخواست‌های در حال بررسی قابل بررسی هستند."
+            )
+
+        user = application.user
+
+        # تأیید درخواست.
+        if status == DriverApplication.Status.APPROVED:
+
+            DriverProfile.objects.create(
+                user=user,
+                national_id=application.national_id,
+                license_number=application.license_number,
+                vehicle_plate=application.vehicle_plate,
+                vehicle_model=application.vehicle_model,
+                vehicle_color=application.vehicle_color,
+            )
+
+            user.role = User.Role.DRIVER
+
+            user.save(
+                update_fields=[
+                    "role",
+                    "updated_at",
+                ]
+            )
+
+            application.status = DriverApplication.Status.APPROVED
+            application.rejection_reason = None
+
+        # رد درخواست.
+        elif status == DriverApplication.Status.REJECTED:
+
+            if not rejection_reason:
+                raise ValueError(
+                    "برای رد درخواست، دلیل رد الزامی است."
+                )
+
+            application.status = DriverApplication.Status.REJECTED
+            application.rejection_reason = rejection_reason
+
+        else:
+            raise ValueError(
+                "وضعیت بررسی معتبر نیست."
+            )
+
+        application.save(
+            update_fields=[
+                "status",
+                "rejection_reason",
+                "updated_at",
+            ]
+        )
+
+        return application

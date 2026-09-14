@@ -18,12 +18,14 @@ Endpointهای این فایل:
 
 # Response برای برگرداندن پاسخ HTTP
 from rest_framework.response import Response
-
+from rest_framework.permissions import IsAuthenticated
 # statusهای استاندارد HTTP
 from rest_framework import status
-
+from django.db.models import Q
 # APIView پایه DRF
 from rest_framework.views import APIView
+from rest_framework.permissions import AllowAny
+from apps.accounts.permissions import IsPassenger, IsAdmin
 
 # Serializerهای Authentication
 from .serializers import (
@@ -31,9 +33,17 @@ from .serializers import (
     RequestOTPSerializer,
     VerifyOTPSerializer,
     UserSerializer,
+    RegisterSerializer,
+    DriverApplicationSerializer,
+    DriverApplicationReviewSerializer,
+    AdminUserListSerializer,
+    AdminUserDetailSerializer,
+    AdminUserDetailRequestSerializer,
+    DriverApplicationListRequestSerializer,
 )
+from .models import User, DriverApplication
 
-from .services import AccountService
+from .services import AccountService, AccountService
 
 # Authenticationهای مختلف سیستم
 from .authentication.password import PasswordAuthentication
@@ -79,7 +89,6 @@ class PasswordLoginView(APIView):
 
         # اگر Authentication ناموفق باشد
         if user is None:
-
             # پاسخ خطای احراز هویت را برمی‌گردانیم
             return Response(
                 {
@@ -138,7 +147,6 @@ class RequestOTPView(APIView):
 
         # اگر ارسال OTP ناموفق باشد
         if not success:
-
             # پاسخ خطای عمومی برمی‌گردانیم
             return Response(
                 {
@@ -194,7 +202,6 @@ class VerifyOTPView(APIView):
 
         # اگر OTP نامعتبر باشد
         if user is None:
-
             # پاسخ خطای احراز هویت را برمی‌گردانیم
             return Response(
                 {
@@ -215,6 +222,235 @@ class VerifyOTPView(APIView):
                 "role": user.role,
                 **tokens,
             },
+            status=status.HTTP_200_OK,
+        )
+
+
+class RegisterView(APIView):
+    """
+    ثبت‌نام اولیه کاربر جدید.
+
+    Registration فقط با شماره تلفن انجام می‌شود.
+
+    کاربر جدید به‌صورت پیش‌فرض Passenger ساخته می‌شود
+    و بعداً می‌تواند اطلاعات پروفایل خود را تکمیل کند
+    و در صورت نیاز درخواست Driver شدن بدهد.
+    """
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        """
+        ایجاد حساب کاربری جدید.
+        """
+
+        # اعتبارسنجی شماره تلفن.
+        serializer = RegisterSerializer(
+            data=request.data,
+        )
+
+        serializer.is_valid(
+            raise_exception=True,
+        )
+
+        try:
+            # ایجاد User و PassengerProfile.
+            user = AccountService.register_user(
+                **serializer.validated_data,
+            )
+
+        except ValueError as exc:
+            return Response(
+                {
+                    "detail": str(exc),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(
+            {
+                "message": "حساب کاربری با موفقیت ایجاد شد.",
+                "user": UserSerializer(user).data,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class DriverApplicationView(APIView):
+    """
+    ثبت درخواست Driver شدن توسط Passenger.
+
+    کاربر باید ابتدا وارد حساب خود شده باشد.
+    اطلاعات درخواست توسط Serializer اعتبارسنجی می‌شود
+    و ایجاد درخواست توسط AccountService انجام می‌شود.
+
+    توجه:
+    ثبت درخواست باعث تغییر Role نمی‌شود.
+    تا زمان تأیید Admin، کاربر همچنان Passenger است.
+    """
+
+    permission_classes = [
+        IsAuthenticated,
+        IsPassenger,
+    ]
+
+    def post(self, request):
+        """
+        ایجاد درخواست Driver شدن.
+        """
+
+        # اعتبارسنجی اطلاعات درخواست.
+        serializer = DriverApplicationSerializer(
+            data=request.data,
+        )
+
+        serializer.is_valid(
+            raise_exception=True,
+        )
+
+        try:
+            # ایجاد درخواست توسط Service.
+            application = AccountService.apply_for_driver(
+                user=request.user,
+                **serializer.validated_data,
+            )
+
+        except ValueError as exc:
+            return Response(
+                {
+                    "detail": str(exc),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(
+            DriverApplicationSerializer(application).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class DriverApplicationListView(APIView):
+    """
+    نمایش لیست درخواست‌های Driver برای Admin.
+
+    فقط Admin اجازه مشاهده درخواست‌ها را دارد.
+
+    Pagination از طریق Body انجام می‌شود
+    و هیچ Query Parameterای در URL استفاده نمی‌شود.
+    """
+
+    permission_classes = [
+        IsAuthenticated,
+        IsAdmin,
+    ]
+
+    def post(self, request):
+        """
+        دریافت تنظیمات Pagination و
+        برگرداندن لیست درخواست‌های Driver.
+        """
+
+        request_serializer = DriverApplicationListRequestSerializer(
+            data=request.data,
+        )
+
+        request_serializer.is_valid(
+            raise_exception=True,
+        )
+
+        page = request_serializer.validated_data["page"]
+        page_size = request_serializer.validated_data["page_size"]
+
+        applications = (
+            DriverApplication.objects
+            .select_related("user")
+            .order_by("-created_at")
+        )
+
+        total_count = applications.count()
+
+        start = (page - 1) * page_size
+        end = start + page_size
+
+        paginated_applications = applications[
+            start:end
+        ]
+
+        serializer = DriverApplicationSerializer(
+            paginated_applications,
+            many=True,
+        )
+
+        return Response(
+            {
+                "count": total_count,
+                "page": page,
+                "page_size": page_size,
+                "results": serializer.data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+class DriverApplicationReviewView(APIView):
+    """
+    بررسی درخواست Driver توسط Admin.
+
+    Admin می‌تواند با یک Endpoint درخواست را
+    تأیید یا رد کند.
+
+    application_id و تصمیم Admin
+    هر دو از داخل Body دریافت می‌شوند.
+    """
+
+    permission_classes = [
+        IsAuthenticated,
+        IsAdmin,
+    ]
+
+    def post(self, request):
+        serializer = DriverApplicationReviewSerializer(
+            data=request.data,
+        )
+
+        serializer.is_valid(
+            raise_exception=True,
+        )
+
+        application_id = serializer.validated_data.pop(
+            "application_id"
+        )
+
+        try:
+            application = (
+                DriverApplication.objects
+                .select_related("user")
+                .get(id=application_id)
+            )
+
+        except DriverApplication.DoesNotExist:
+            return Response(
+                {
+                    "detail": "درخواست پیدا نشد.",
+                },
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        try:
+            application = AccountService.review_driver_application(
+                application=application,
+                **serializer.validated_data,
+            )
+
+        except ValueError as exc:
+            return Response(
+                {
+                    "detail": str(exc),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(
+            DriverApplicationSerializer(application).data,
             status=status.HTTP_200_OK,
         )
 
@@ -264,5 +500,207 @@ class MeView(APIView):
 
         return Response(
             UserSerializer(request.user).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class AdminUserListView(APIView):
+    """
+    نمایش لیست کاربران برای Admin.
+
+    قابلیت‌ها:
+        - فیلتر بر اساس Role
+        - جستجو بر اساس شماره تلفن
+        - جستجو بر اساس نام و نام خانوادگی
+        - Pagination
+
+    مثال:
+
+        GET /api/accounts/admin/users/
+
+        GET /api/accounts/admin/users/?role=driver
+
+        GET /api/accounts/admin/users/?search=0939
+
+        GET /api/accounts/admin/users/?role=driver&search=mohammad
+
+        GET /api/accounts/admin/users/?page=2&page_size=20
+    """
+
+    permission_classes = [
+        IsAuthenticated,
+        IsAdmin,
+    ]
+
+    def get(self, request):
+        """
+        دریافت لیست کاربران و اعمال فیلترهای درخواست.
+        """
+
+        users = User.objects.all()
+
+        # -------------------------
+        # Role Filter
+        # -------------------------
+
+        role = request.query_params.get("role")
+
+        if role:
+            if role not in User.Role.values:
+                return Response(
+                    {
+                        "detail": "Role نامعتبر است."
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            users = users.filter(
+                role=role,
+            )
+
+        # -------------------------
+        # Search
+        # -------------------------
+
+        search = request.query_params.get("search")
+
+        if search:
+            users = users.filter(
+                Q(phone_number__icontains=search)
+                | Q(first_name__icontains=search)
+                | Q(last_name__icontains=search)
+            )
+
+        # -------------------------
+        # Ordering
+        # -------------------------
+
+        users = users.order_by(
+            "-created_at",
+        )
+
+        # -------------------------
+        # Pagination
+        # -------------------------
+
+        page = request.query_params.get(
+            "page",
+            1,
+        )
+
+        page_size = request.query_params.get(
+            "page_size",
+            20,
+        )
+
+        try:
+            page = int(page)
+            page_size = int(page_size)
+
+        except ValueError:
+            return Response(
+                {
+                    "detail": (
+                        "page و page_size باید عدد باشند."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if page < 1:
+            return Response(
+                {
+                    "detail": (
+                        "page باید بزرگ‌تر از صفر باشد."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if page_size < 1 or page_size > 100:
+            return Response(
+                {
+                    "detail": (
+                        "page_size باید بین 1 تا 100 باشد."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        total_count = users.count()
+
+        start = (page - 1) * page_size
+        end = start + page_size
+
+        paginated_users = users[start:end]
+
+        serializer = AdminUserListSerializer(
+            paginated_users,
+            many=True,
+        )
+
+        return Response(
+            {
+                "count": total_count,
+                "page": page,
+                "page_size": page_size,
+                "results": serializer.data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+class AdminUserDetailView(APIView):
+    """
+    نمایش جزئیات کامل یک User برای Admin.
+
+    شناسه User از داخل Body دریافت می‌شود
+    تا ID در URL قرار نگیرد.
+    """
+
+    permission_classes = [
+        IsAuthenticated,
+        IsAdmin,
+    ]
+
+    def post(self, request):
+        """
+        دریافت User ID و برگرداندن اطلاعات کامل User.
+        """
+
+        serializer = AdminUserDetailRequestSerializer(
+            data=request.data,
+        )
+
+        serializer.is_valid(
+            raise_exception=True,
+        )
+
+        user_id = serializer.validated_data["user_id"]
+
+        try:
+            user = (
+                User.objects
+                .prefetch_related(
+                    "passenger_profile",
+                    "driver_profile",
+                    "admin_profile",
+                )
+                .get(id=user_id)
+            )
+
+        except User.DoesNotExist:
+            return Response(
+                {
+                    "detail": "کاربر پیدا نشد."
+                },
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        serializer = AdminUserDetailSerializer(
+            user,
+        )
+
+        return Response(
+            serializer.data,
             status=status.HTTP_200_OK,
         )
