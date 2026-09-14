@@ -211,14 +211,133 @@ backend/
 
 ```text
 accounts/
+├── migrations/
+├── __init__.py
+├── admin.py
+├── apps.py
 ├── models.py
 ├── serializers.py
-├── views.py
-├── urls.py
 ├── services.py
-├── tasks.py
-└── admin.py
+├── authentication/
+│   ├── __init__.py
+│   ├── password.py
+│   ├── otp.py
+│   └── jwt.py
+├── permissions.py
+├── urls.py
+├── views.py
+└── tests/
+    ├── __init__.py
+    ├── test_models.py
+    ├── test_services.py
+    ├── test_authentication.py
+    └── test_views.py
 ```
+
+مسئول:
+
+* User Management
+* Driver Profile
+* Passenger Profile
+* Admin Profile
+* Password Authentication
+* OTP Authentication
+* JWT Authentication
+* Role-based Permissions
+* User Profile Management
+
+### Authentication
+
+HAMSUO از دو روش Authentication پشتیبانی می‌کند:
+
+```text
+Password Login
+       │
+       ▼
+PasswordAuthentication
+       │
+       ▼
+JWT
+```
+
+و:
+
+```text
+OTP Request
+     │
+     ▼
+SMS.ir
+     │
+     ▼
+OTP Verification
+     │
+     ▼
+JWT
+```
+
+### Authentication Components
+
+```text
+authentication/
+├── password.py
+├── otp.py
+└── jwt.py
+```
+
+### OTP
+
+OTPها:
+
+* به‌صورت Hash در Database ذخیره می‌شوند.
+* دارای Expiration Time هستند.
+* دارای محدودیت تعداد تلاش هستند.
+* فقط یک‌بار قابل استفاده هستند.
+* دارای Request Cooldown هستند.
+
+ارتباط با Provider پیامک در لایه مستقل قرار دارد:
+
+```text
+backend/
+└── services/
+    └── sms/
+        └── sms_service.py
+```
+
+Provider فعلی:
+
+```text
+SMS.ir
+```
+
+### Profile API
+
+کاربر احراز هویت‌شده می‌تواند پروفایل خود را دریافت و ویرایش کند:
+
+```text
+GET   /api/accounts/me/
+PATCH /api/accounts/me/
+```
+
+اطلاعات حساس و Role توسط کاربر قابل تغییر نیستند.
+
+### Role Permissions
+
+Roleهای اصلی:
+
+```text
+DRIVER
+PASSENGER
+ADMIN
+```
+
+Permissionهای Role-based در:
+
+```text
+accounts/permissions.py
+```
+
+مدیریت می‌شوند.
+```text
 
 مسئول:
 
@@ -685,26 +804,77 @@ hooks/useAuth.js
 
 # 🔐 Authentication
 
-Backend از JWT استفاده می‌کند.
+HAMSUO از JWT برای Authentication API استفاده می‌کند.
+
+کاربر می‌تواند از دو روش وارد سیستم شود:
 
 ```text
-Frontend
-   │
-   │ Bearer Token
-   ▼
-Django REST Framework
-   │
-   ▼
-SimpleJWT
+                ┌── Password Login ──┐
+                │                    │
+User ───────────┤                    ├──> JWT
+                │                    │
+                └──── OTP Login ─────┘
 ```
 
-تنظیمات اصلی:
+### Password Authentication
+
+```text
+Phone Number + Password
+          ↓
+PasswordAuthentication
+          ↓
+User Validation
+          ↓
+JWT Access + Refresh
+```
+
+### OTP Authentication
+
+```text
+Phone Number
+     ↓
+Generate OTP
+     ↓
+Hash OTP
+     ↓
+Store OTPCode
+     ↓
+SMS.ir
+     ↓
+User submits OTP
+     ↓
+Verify Hash / Expiration / Attempts
+     ↓
+Mark Phone Verified
+     ↓
+JWT Access + Refresh
+```
+
+### JWT
+
+Token شامل اطلاعات اصلی زیر است:
+
+```text
+user_id
+phone_number
+role
+```
+
+و شامل:
 
 ```text
 Access Token
 Refresh Token
-Bearer Authentication
 ```
+
+Authentication در APIها با:
+
+```text
+Authorization: Bearer <access_token>
+```
+
+انجام می‌شود.
+
 
 ---
 
@@ -829,8 +999,45 @@ PostGIS
 ```text
 User
 ├── DriverProfile
-└── PassengerProfile
+├── PassengerProfile
+└── AdminProfile
 ```
+
+User دارای Roleهای زیر است:
+
+```text
+driver
+passenger
+admin
+```
+
+اطلاعات اصلی:
+
+```text
+phone_number
+first_name
+last_name
+birth_date
+gender
+is_phone_verified
+is_active
+is_staff
+```
+
+### OTPCode
+
+```text
+OTPCode
+├── phone_number
+├── code_hash
+├── expires_at
+├── attempts
+├── is_used
+└── created_at
+```
+
+کد OTP به‌صورت Plain Text در Database ذخیره نمی‌شود.
+
 
 ---
 
@@ -1137,6 +1344,12 @@ policy dashboard
 * [x] `User`
 * [x] `DriverProfile`
 * [x] `PassengerProfile`
+* [x] `AdminProfile`
+* [x] `Password Authentication`
+* [x] `OTP Authentication`
+* [x] `JWT Authentication`
+* [x] `Role Permissions`
+* [x] `Profile API`
 
 #### `intent`
 * [x] `DriverIntent`
@@ -1186,6 +1399,9 @@ policy dashboard
 ```text
 Project Skeleton        ✅
 Domain Models           ✅
+Accounts                ✅
+Authentication          ✅
+Profile API             ✅
 Intent & Lock           ⏳ NEXT
 ````
 
@@ -1195,11 +1411,11 @@ Intent & Lock           ⏳ NEXT
 
 ### هنوز باید پیاده‌سازی شود
 
-* [ ] PostGIS Setup
-* [ ] REST API
 * [ ] Intent & Lock Services
+* [ ] Intent REST API
 * [ ] Matching Engine
 * [ ] Auction Logic
+* [ ] Auction REST API
 * [ ] Channels Consumers
 * [ ] Celery Tasks
 * [ ] Safety Layer
@@ -1207,6 +1423,7 @@ Intent & Lock           ⏳ NEXT
 * [ ] Trust System
 * [ ] Policy System
 * [ ] Anomaly Detection
+* [ ] Frontend Integration
 
 ---
 

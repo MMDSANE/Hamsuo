@@ -117,6 +117,23 @@ class User(AbstractBaseUser, PermissionsMixin):
         return f"{self.first_name} {self.last_name}".strip()
 
 
+class AdminProfile(models.Model):
+    user = models.OneToOneField(
+        User,
+        on_delete=models.CASCADE,
+        related_name="admin_profile",
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "accounts_admin_profile"
+
+    def __str__(self):
+        return f"Admin: {self.user.phone_number}"
+
+
 class DriverProfile(models.Model):
     user = models.OneToOneField(
         User,
@@ -185,3 +202,55 @@ class PassengerProfile(models.Model):
 
     def __str__(self):
         return f"Passenger: {self.user.phone_number}"
+
+
+
+class OTPCode(models.Model):
+    """
+    مدل نگهداری کدهای OTP.
+
+    کد واقعی OTP در دیتابیس ذخیره نمی‌شود و فقط Hash آن نگهداری می‌شود.
+    """
+
+    id = models.UUIDField(
+        primary_key=True,
+        default=uuid.uuid4,
+        editable=False,
+    )
+
+    phone_number = models.CharField(
+        max_length=20,
+        db_index=True,
+    )
+
+    code_hash = models.CharField(
+        max_length=128,
+    )
+
+    expires_at = models.DateTimeField()
+
+    attempts = models.PositiveSmallIntegerField(
+        default=0,
+    )
+
+    is_used = models.BooleanField(
+        default=False,
+    )
+
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+    )
+
+    class Meta:
+        db_table = "accounts_otp_code"
+        indexes = [
+            models.Index(
+                fields=["phone_number", "created_at"],
+            ),
+            models.Index(
+                fields=["phone_number", "expires_at"],
+            ),
+        ]
+
+    def __str__(self):
+        return f"OTP: {self.phone_number}"
