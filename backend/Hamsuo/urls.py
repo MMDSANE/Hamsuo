@@ -23,4 +23,5 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/accounts/", include("apps.accounts.urls")),
     path("api/intent/", include("apps.intent.urls")),
+    path("api/matching/", include("apps.matching.urls")),
 ]

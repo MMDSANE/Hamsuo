@@ -45,8 +45,8 @@ class DriverIntentCreateSerializer(serializers.Serializer):
         destination = attrs["destination"]
 
         if (
-            origin["latitude"] == destination["latitude"]
-            and origin["longitude"] == destination["longitude"]
+                origin["latitude"] == destination["latitude"]
+                and origin["longitude"] == destination["longitude"]
         ):
             raise serializers.ValidationError(
                 "مبدأ و مقصد نمی‌توانند یکسان باشند."
@@ -84,3 +84,44 @@ class DriverIntentSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
         read_only_fields = fields
+
+
+class AdminDriverIntentSerializer(serializers.ModelSerializer):
+    """
+    خروجی مخصوص پنل Admin — شامل اطلاعات خوانا از راننده
+    و مختصات به فرمت ساده lat/lng (نه رشته‌ی خام PostGIS).
+    """
+    driver_id = serializers.UUIDField(source="driver.id", read_only=True)
+    driver_phone_number = serializers.CharField(source="driver.phone_number", read_only=True)
+    driver_full_name = serializers.SerializerMethodField()
+
+    origin = serializers.SerializerMethodField()
+    destination = serializers.SerializerMethodField()
+
+    class Meta:
+        model = DriverIntent
+        fields = [
+            "id",
+            "driver_id",
+            "driver_phone_number",
+            "driver_full_name",
+            "origin",
+            "destination",
+            "status",
+            "locked_at",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = fields
+
+    def get_driver_full_name(self, obj):
+        first = getattr(obj.driver, "first_name", "") or ""
+        last = getattr(obj.driver, "last_name", "") or ""
+        full_name = f"{first} {last}".strip()
+        return full_name or None
+
+    def get_origin(self, obj):
+        return {"latitude": obj.origin_point.y, "longitude": obj.origin_point.x}
+
+    def get_destination(self, obj):
+        return {"latitude": obj.destination_point.y, "longitude": obj.destination_point.x}

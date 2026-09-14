@@ -14,6 +14,8 @@ from rest_framework.permissions import IsAuthenticated
 
 from apps.accounts.permissions import IsDriver
 from core.exceptions import BusinessLogicError
+from apps.accounts.permissions import IsAdmin
+from .serializers import AdminDriverIntentSerializer
 
 from . import services
 from .models import DriverIntent
@@ -129,3 +131,40 @@ class DriverIntentCompleteView(APIView):
         intent = services.complete_intent(intent)
         serializer = DriverIntentSerializer(intent)
         return Response(serializer.data, status=http_status.HTTP_200_OK)
+
+
+class AdminDriverIntentListView(APIView):
+    """
+    لیست تمام DriverIntentهای سیستم — فقط برای Admin.
+
+    POST /api/intent/admin/list/
+    Body:
+    {
+        "page": 1,
+        "page_size": 20
+    }
+
+    طبق Convention پروژه (README)، Pagination برای APIهای Admin
+    از طریق Body انجام می‌شود، نه Query Param.
+    """
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def post(self, request):
+        page = int(request.data.get("page", 1))
+        page_size = int(request.data.get("page_size", 20))
+
+        queryset = DriverIntent.objects.all().order_by("-created_at")
+        total_count = queryset.count()
+
+        start = (page - 1) * page_size
+        end = start + page_size
+        results = queryset[start:end]
+
+        serializer = AdminDriverIntentSerializer(results, many=True)
+
+        return Response({
+            "count": total_count,
+            "page": page,
+            "page_size": page_size,
+            "results": serializer.data,
+        })
