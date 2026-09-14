@@ -43,7 +43,7 @@ from .serializers import (
 )
 from .models import User, DriverApplication
 
-from .services import AccountService, AccountService
+from .services import AccountService
 
 # Authenticationهای مختلف سیستم
 from .authentication.password import PasswordAuthentication

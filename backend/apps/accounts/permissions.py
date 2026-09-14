@@ -14,7 +14,7 @@ Roleهای اصلی:
 from rest_framework.permissions import BasePermission
 
 # مدل User پروژه
-from apps.accounts.models import User
+from .models import User
 
 
 class IsDriver(BasePermission):
