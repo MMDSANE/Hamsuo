@@ -29,10 +29,9 @@ Flow اصلی HAMSUO:
 
 from django.db import transaction
 from django.utils import timezone
-
+from django.db.models import Q
 from apps.auction.models import AuctionOffer
 from apps.intent.services import complete_intent
-
 from .models import Trip, TripPassenger
 
 
@@ -238,3 +237,174 @@ def complete_trip(trip):
 
     return trip
 
+
+# ============================================================
+# Admin Trip Report
+# ============================================================
+
+def get_admin_trip_report(
+        *,
+        search=None,
+        status=None,
+        driver_id=None,
+        passenger_id=None,
+        created_from=None,
+        created_to=None,
+        started_from=None,
+        started_to=None,
+        ordering="-created_at",
+):
+    """
+    گزارش کامل Trip برای Admin.
+
+    این سرویس فقط وظیفه Query و آماده‌سازی داده‌های گزارش را دارد
+    و هیچ تغییری در وضعیت یا Business Logic مربوط به Trip ایجاد نمی‌کند.
+
+    قابلیت‌ها:
+        - Search
+        - Filter by Trip status
+        - Filter by Driver
+        - Filter by Passenger
+        - Filter by creation date
+        - Filter by start date
+        - Ordering
+        - Query Optimization
+
+    اطلاعات مرتبطی که همراه Trip بارگذاری می‌شوند:
+
+        Trip
+          ├── Driver
+          └── Auction
+                └── DriverIntent
+                      └── Driver
+          └── TripPassengers
+                ├── Passenger
+                └── AuctionOffer
+          └── PassengerRequests مربوط به Auction
+    """
+
+    queryset = (
+        Trip.objects
+        .select_related(
+            "driver",
+            "auction",
+            "auction__driver_intent",
+            "auction__driver_intent__driver",
+            "auction__time_window",
+            "auction__region_rule",
+        )
+        .prefetch_related(
+            "trip_passengers__passenger",
+            "trip_passengers__auction_offer",
+            "auction__offers__passenger",
+            "auction__matched_passenger_requests__passenger",
+        )
+        .distinct()
+    )
+
+    # --------------------------------------------------------
+    # Search
+    # --------------------------------------------------------
+
+    if search:
+        search = search.strip()
+
+        queryset = queryset.filter(
+            Q(id__icontains=search)
+            | Q(driver__phone_number__icontains=search)
+            | Q(driver__id__icontains=search)
+            | Q(auction__id__icontains=search)
+            | Q(auction__driver_intent__id__icontains=search)
+            | Q(
+                trip_passengers__passenger__phone_number__icontains=search
+            )
+            | Q(
+                trip_passengers__passenger__id__icontains=search
+            )
+        )
+
+    # --------------------------------------------------------
+    # Status Filter
+    # --------------------------------------------------------
+
+    if status:
+        queryset = queryset.filter(status=status)
+
+    # --------------------------------------------------------
+    # Driver Filter
+    # --------------------------------------------------------
+
+    if driver_id:
+        queryset = queryset.filter(driver_id=driver_id)
+
+    # --------------------------------------------------------
+    # Passenger Filter
+    # --------------------------------------------------------
+
+    if passenger_id:
+        queryset = queryset.filter(
+            trip_passengers__passenger_id=passenger_id
+        )
+
+    # --------------------------------------------------------
+    # Trip Created Date
+    # --------------------------------------------------------
+
+    if created_from:
+        queryset = queryset.filter(
+            created_at__date__gte=created_from
+        )
+
+    if created_to:
+        queryset = queryset.filter(
+            created_at__date__lte=created_to
+        )
+
+    # --------------------------------------------------------
+    # Trip Started Date
+    # --------------------------------------------------------
+
+    if started_from:
+        queryset = queryset.filter(
+            started_at__date__gte=started_from
+        )
+
+    if started_to:
+        queryset = queryset.filter(
+            started_at__date__lte=started_to
+        )
+
+    # --------------------------------------------------------
+    # Safe Ordering
+    # --------------------------------------------------------
+
+    allowed_ordering_fields = {
+        "created_at",
+        "updated_at",
+        "started_at",
+        "ended_at",
+        "status",
+    }
+
+    if ordering:
+        requested_ordering = ordering.strip()
+
+        descending = requested_ordering.startswith("-")
+        field_name = (
+            requested_ordering[1:]
+            if descending
+            else requested_ordering
+        )
+
+        if field_name in allowed_ordering_fields:
+            ordering = (
+                f"-{field_name}"
+                if descending
+                else field_name
+            )
+        else:
+            ordering = "-created_at"
+    else:
+        ordering = "-created_at"
+
+    return queryset.order_by(ordering)

@@ -1,11 +1,11 @@
 from django.urls import path
 
 from .views import (
+    AdminTripReportView,
     CompleteTripView,
     CurrentTripView,
     StartTripView,
 )
-
 
 urlpatterns = [
     path(
@@ -22,5 +22,10 @@ urlpatterns = [
         "complete/",
         CompleteTripView.as_view(),
         name="complete-trip",
+    ),
+    path(
+        "admin/list/",
+        AdminTripReportView.as_view(),
+        name="admin-trip-list",
     ),
 ]

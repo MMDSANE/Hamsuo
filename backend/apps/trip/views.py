@@ -17,17 +17,19 @@ View فقط:
 """
 
 from django.shortcuts import get_object_or_404
-
+from django.core.paginator import Paginator
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-
+from rest_framework.pagination import PageNumberPagination
+from apps.accounts.permissions import IsAdmin
 from .models import Trip
-from .serializers import TripSerializer
+from .serializers import TripSerializer, AdminTripSerializer
 from .services import (
     complete_trip,
     start_trip,
+    get_admin_trip_report,
 )
 
 
@@ -226,5 +228,150 @@ class CompleteTripView(APIView):
 
         return Response(
             TripSerializer(trip).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+# ============================================================
+# Admin Trip Report
+# ============================================================
+
+
+class AdminTripReportView(APIView):
+    """
+    POST /api/trip/admin/list/
+
+    گزارش کامل Tripها برای Admin.
+
+    Pagination و تمام Filterها از request body
+    دریافت می‌شوند.
+    """
+
+    permission_classes = [
+        IsAuthenticated,
+        IsAdmin,
+    ]
+
+    def post(self, request):
+        """
+        گزارش Tripها را بر اساس فیلترهای ارسال‌شده
+        برمی‌گرداند.
+        """
+
+        # ----------------------------------------------------
+        # Pagination
+        # ----------------------------------------------------
+
+        page = request.data.get("page", 1)
+        page_size = request.data.get("page_size", 20)
+
+        try:
+            page = int(page)
+            page_size = int(page_size)
+        except (TypeError, ValueError):
+            return Response(
+                {
+                    "detail": "page and page_size must be integers."
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if page < 1:
+            return Response(
+                {
+                    "detail": "page must be greater than or equal to 1."
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if page_size < 1 or page_size > 100:
+            return Response(
+                {
+                    "detail": "page_size must be between 1 and 100."
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # ----------------------------------------------------
+        # Filters
+        # ----------------------------------------------------
+
+        search = request.data.get("search")
+        status_filter = request.data.get("status")
+        driver_id = request.data.get("driver_id")
+        passenger_id = request.data.get("passenger_id")
+
+        created_from = request.data.get("created_from")
+        created_to = request.data.get("created_to")
+
+        started_from = request.data.get("started_from")
+        started_to = request.data.get("started_to")
+
+        ordering = request.data.get(
+            "ordering",
+            "-created_at",
+        )
+
+        # ----------------------------------------------------
+        # Query
+        # ----------------------------------------------------
+
+        queryset = get_admin_trip_report(
+            search=search,
+            status=status_filter,
+            driver_id=driver_id,
+            passenger_id=passenger_id,
+            created_from=created_from,
+            created_to=created_to,
+            started_from=started_from,
+            started_to=started_to,
+            ordering=ordering,
+        )
+
+        # ----------------------------------------------------
+        # Pagination
+        # ----------------------------------------------------
+
+        paginator = Paginator(
+            queryset,
+            page_size,
+        )
+
+        total_items = paginator.count
+        total_pages = paginator.num_pages
+
+        if page > total_pages and total_pages > 0:
+            return Response(
+                {
+                    "detail": "Requested page does not exist."
+                },
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        page_object = paginator.get_page(page)
+
+        # ----------------------------------------------------
+        # Serialization
+        # ----------------------------------------------------
+
+        serializer = AdminTripSerializer(
+            page_object.object_list,
+            many=True,
+        )
+
+        # ----------------------------------------------------
+        # Response
+        # ----------------------------------------------------
+
+        return Response(
+            {
+                "count": total_items,
+                "page": page,
+                "page_size": page_size,
+                "total_pages": total_pages,
+                "has_next": page_object.has_next(),
+                "has_previous": page_object.has_previous(),
+                "results": serializer.data,
+            },
             status=status.HTTP_200_OK,
         )
