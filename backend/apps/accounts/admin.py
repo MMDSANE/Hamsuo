@@ -10,6 +10,7 @@ class DriverProfileInline(admin.StackedInline):
     can_delete = False
 
     fields = (
+        "rating",
         "national_id",
         "license_number",
         "vehicle_plate",
