@@ -1,4 +1,5 @@
 import uuid
+
 from django.conf import settings
 from django.db import models
 
@@ -7,24 +8,32 @@ from apps.intent.models import DriverIntent
 
 class Auction(models.Model):
     """
-    نمایندهٔ یک فرصت سفر که از روی DriverIntent فعال (Locked/Eligible) ساخته می‌شود
-    و در اختیار مسافران واجد شرایط قرار می‌گیرد.
+    نماینده یک پیشنهاد سفر که از روی DriverIntent فعال ساخته می‌شود.
+
+    راننده درصد تخفیف را تعیین می‌کند و Auction برای مسافران واجد شرایط
+    نمایش داده می‌شود. مسافر فقط می‌تواند این پیشنهاد را قبول یا رد کند.
     """
 
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
         ACTIVE = "active", "Active"
         EXPIRED = "expired", "Expired"
-        CLOSED = "closed", "Closed"  # وقتی مسافر انتخاب شد و Trip ساخته شد
+        CLOSED = "closed", "Closed"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+
     driver_intent = models.OneToOneField(
-        DriverIntent, on_delete=models.CASCADE, related_name="auction"
+        DriverIntent,
+        on_delete=models.CASCADE,
+        related_name="auction",
     )
 
-    discount_percent = models.DecimalField(max_digits=5, decimal_places=2)
+    discount_percent = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+    )
 
-    # پارامترهای Policy — Hardcode نمی‌شوند، از app policy خوانده می‌شوند
+    # پارامترهای Policy
     time_window = models.ForeignKey(
         "policy.TimeWindow",
         on_delete=models.PROTECT,
@@ -32,6 +41,7 @@ class Auction(models.Model):
         null=True,
         blank=True,
     )
+
     region_rule = models.ForeignKey(
         "policy.RegionRule",
         on_delete=models.PROTECT,
@@ -41,7 +51,9 @@ class Auction(models.Model):
     )
 
     status = models.CharField(
-        max_length=10, choices=Status.choices, default=Status.PENDING
+        max_length=10,
+        choices=Status.choices,
+        default=Status.PENDING,
     )
 
     activated_at = models.DateTimeField(null=True, blank=True)
@@ -63,21 +75,30 @@ class Auction(models.Model):
 
 class AuctionOffer(models.Model):
     """
-    ثبت انتخاب یک مسافر روی یک Auction فعال.
-    چند مسافر می‌توانند برای یک Auction Offer ثبت کنند (تا زمانی که ظرفیت پر شود)،
-    اما وضعیت نهایی هرکدام مستقل مشخص می‌شود.
+    ثبت تصمیم یک Passenger درباره یک Auction.
+
+    راننده قبلاً تخفیف را در Auction تعیین کرده است.
+    Passenger فقط می‌تواند پیشنهاد را قبول یا رد کند.
+
+    هر Passenger برای هر Auction فقط یک تصمیم می‌تواند ثبت کند.
     """
 
     class Status(models.TextChoices):
-        PENDING = "pending", "Pending"
         ACCEPTED = "accepted", "Accepted"
         REJECTED = "rejected", "Rejected"
-        CANCELLED = "cancelled", "Cancelled"
 
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    auction = models.ForeignKey(
-        Auction, on_delete=models.CASCADE, related_name="offers"
+    id = models.UUIDField(
+        primary_key=True,
+        default=uuid.uuid4,
+        editable=False,
     )
+
+    auction = models.ForeignKey(
+        Auction,
+        on_delete=models.CASCADE,
+        related_name="offers",
+    )
+
     passenger = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -86,10 +107,15 @@ class AuctionOffer(models.Model):
     )
 
     compatibility_score = models.DecimalField(
-        max_digits=5, decimal_places=2, null=True, blank=True
+        max_digits=5,
+        decimal_places=2,
+        null=True,
+        blank=True,
     )
+
     status = models.CharField(
-        max_length=10, choices=Status.choices, default=Status.PENDING
+        max_length=10,
+        choices=Status.choices,
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -102,18 +128,18 @@ class AuctionOffer(models.Model):
         ]
         constraints = [
             models.UniqueConstraint(
-                fields=["auction", "passenger"], name="unique_offer_per_passenger"
+                fields=["auction", "passenger"],
+                name="unique_offer_per_passenger",
             )
         ]
 
     def __str__(self):
-        return f"Offer({self.passenger_id} -> {self.auction_id}) - {self.status}"
+        return f"PassengerDecision({self.passenger_id} -> {self.auction_id}) - {self.status}"
 
 
 class DailyQuota(models.Model):
     """
-    سهمیه روزانه Auction برای هر راننده — طبق Celery task `reset_daily_quota`
-    که هر نیمه‌شب این رکورد را ریست می‌کند.
+    سهمیه روزانه Auction برای هر راننده.
     """
 
     driver = models.ForeignKey(
@@ -122,8 +148,11 @@ class DailyQuota(models.Model):
         related_name="daily_quotas",
         limit_choices_to={"role": "driver"},
     )
+
     date = models.DateField()
+
     max_auctions = models.PositiveSmallIntegerField(default=1)
+
     used_auctions = models.PositiveSmallIntegerField(default=0)
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -133,7 +162,8 @@ class DailyQuota(models.Model):
         db_table = "auction_daily_quota"
         constraints = [
             models.UniqueConstraint(
-                fields=["driver", "date"], name="unique_quota_per_driver_per_day"
+                fields=["driver", "date"],
+                name="unique_quota_per_driver_per_day",
             )
         ]
 
@@ -142,4 +172,7 @@ class DailyQuota(models.Model):
         return max(self.max_auctions - self.used_auctions, 0)
 
     def __str__(self):
-        return f"Quota({self.driver_id}, {self.date}) {self.used_auctions}/{self.max_auctions}"
+        return (
+            f"Quota({self.driver_id}, {self.date}) "
+            f"{self.used_auctions}/{self.max_auctions}"
+        )

@@ -5,9 +5,9 @@ from rest_framework.response import Response
 from rest_framework import status as http_status
 from rest_framework.permissions import IsAuthenticated
 
-from apps.accounts.permissions import IsPassenger
+from apps.accounts.permissions import IsPassenger, IsAdmin
 from core.exceptions import BusinessLogicError
-from apps.accounts.permissions import IsAdmin
+
 from . import services
 from .models import PassengerRequest
 from .serializers import (
@@ -19,187 +19,333 @@ from .serializers import (
 
 class PassengerRequestCreateView(APIView):
     """
-    ثبت درخواست جدید مسافر و اجرای فوری Matching.
+    ثبت درخواست جدید Passenger و اجرای فوری Matching.
 
     POST /api/matching/request/
-    Body:
-    {
-        "origin": {"latitude": ..., "longitude": ...},
-        "destination": {"latitude": ..., "longitude": ...}
-    }
 
-    این View هم ثبت درخواست و هم جست‌وجوی بهترین Match را
-    پشت سر هم انجام می‌دهد تا Frontend مجبور به دو درخواست جدا نباشد.
+    بعد از پیدا شدن بهترین Auction، فقط نتیجه Matching
+    روی PassengerRequest ذخیره می‌شود.
+
+    Passenger در مرحله بعد می‌تواند Auction را از طریق
+    Auction API قبول یا رد کند.
     """
+
     permission_classes = [IsAuthenticated, IsPassenger]
 
     def post(self, request):
-        serializer = PassengerRequestCreateSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
+
+        # اعتبارسنجی اطلاعات مبدأ و مقصد
+        serializer = PassengerRequestCreateSerializer(
+            data=request.data,
+        )
+
+        serializer.is_valid(
+            raise_exception=True,
+        )
+
+        # تبدیل مختصات به Point
         origin_point, destination_point = serializer.to_points()
 
         try:
+            # ایجاد PassengerRequest
             passenger_request = services.create_passenger_request(
                 passenger=request.user,
                 origin_point=origin_point,
                 destination_point=destination_point,
             )
-            passenger_request = services.find_best_match(passenger_request)
+
+            # پیدا کردن بهترین Auction فعال
+            passenger_request = services.find_best_match(
+                passenger_request,
+            )
+
         except BusinessLogicError as exc:
             raise exc
 
-        output = PassengerRequestSerializer(passenger_request)
-        return Response(output.data, status=http_status.HTTP_201_CREATED)
+        # Serialize کردن نتیجه Matching
+        output = PassengerRequestSerializer(
+            passenger_request,
+        )
+
+        return Response(
+            output.data,
+            status=http_status.HTTP_201_CREATED,
+        )
 
 
 class PassengerRequestAcceptView(APIView):
     """
-    مسافر پیشنهاد Match را قبول می‌کند.
+    پذیرش Match توسط Passenger.
+
+    این Endpoint وضعیت PassengerRequest را به ACCEPTED تغییر می‌دهد.
 
     POST /api/matching/accept/
-    Body: { "request_id": "uuid" }
+
+    Body:
+    {
+        "request_id": "uuid"
+    }
+
+    نکته:
+    پذیرش خود Auction در Auction Service انجام می‌شود.
     """
+
     permission_classes = [IsAuthenticated, IsPassenger]
 
     def post(self, request):
+
+        # دریافت شناسه درخواست
         request_id = request.data.get("request_id")
+
         if not request_id:
             return Response(
                 {"detail": "request_id الزامی است."},
                 status=http_status.HTTP_400_BAD_REQUEST,
             )
 
+        # فقط درخواست متعلق به Passenger فعلی قابل دسترسی است.
         try:
             passenger_request = PassengerRequest.objects.get(
-                pk=request_id, passenger=request.user
+                pk=request_id,
+                passenger=request.user,
             )
         except PassengerRequest.DoesNotExist:
             return Response(
-                {"detail": "درخواست یافت نشد."}, status=http_status.HTTP_404_NOT_FOUND
+                {"detail": "درخواست یافت نشد."},
+                status=http_status.HTTP_404_NOT_FOUND,
             )
 
-        passenger_request = services.accept_match(passenger_request)
-        output = PassengerRequestSerializer(passenger_request)
-        return Response(output.data, status=http_status.HTTP_200_OK)
+        # ثبت پذیرش Match
+        passenger_request = services.accept_match(
+            passenger_request,
+        )
+
+        # Serialize نتیجه
+        output = PassengerRequestSerializer(
+            passenger_request,
+        )
+
+        return Response(
+            output.data,
+            status=http_status.HTTP_200_OK,
+        )
 
 
 class PassengerRequestRejectView(APIView):
     """
+    رد کردن Match توسط Passenger.
+
     POST /api/matching/reject/
-    Body: { "request_id": "uuid" }
+
+    Body:
+    {
+        "request_id": "uuid"
+    }
+
+    Reject کردن PassengerRequest باعث بسته شدن Auction نمی‌شود.
     """
+
     permission_classes = [IsAuthenticated, IsPassenger]
 
     def post(self, request):
+
+        # دریافت شناسه درخواست
         request_id = request.data.get("request_id")
+
+        if not request_id:
+            return Response(
+                {"detail": "request_id الزامی است."},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        # پیدا کردن درخواست متعلق به Passenger فعلی
         try:
             passenger_request = PassengerRequest.objects.get(
-                pk=request_id, passenger=request.user
+                pk=request_id,
+                passenger=request.user,
             )
         except PassengerRequest.DoesNotExist:
             return Response(
-                {"detail": "درخواست یافت نشد."}, status=http_status.HTTP_404_NOT_FOUND
+                {"detail": "درخواست یافت نشد."},
+                status=http_status.HTTP_404_NOT_FOUND,
             )
 
-        passenger_request = services.reject_match(passenger_request)
-        output = PassengerRequestSerializer(passenger_request)
-        return Response(output.data, status=http_status.HTTP_200_OK)
+        # ثبت Reject
+        passenger_request = services.reject_match(
+            passenger_request,
+        )
+
+        # Serialize نتیجه
+        output = PassengerRequestSerializer(
+            passenger_request,
+        )
+
+        return Response(
+            output.data,
+            status=http_status.HTTP_200_OK,
+        )
 
 
 class PassengerRequestCancelView(APIView):
     """
+    لغو PassengerRequest توسط Passenger.
+
     POST /api/matching/cancel/
-    Body: { "request_id": "uuid" }
+
+    Body:
+    {
+        "request_id": "uuid"
+    }
     """
+
     permission_classes = [IsAuthenticated, IsPassenger]
 
     def post(self, request):
+
+        # دریافت شناسه درخواست
         request_id = request.data.get("request_id")
+
+        if not request_id:
+            return Response(
+                {"detail": "request_id الزامی است."},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        # پیدا کردن درخواست متعلق به Passenger فعلی
         try:
             passenger_request = PassengerRequest.objects.get(
-                pk=request_id, passenger=request.user
+                pk=request_id,
+                passenger=request.user,
             )
         except PassengerRequest.DoesNotExist:
             return Response(
-                {"detail": "درخواست یافت نشد."}, status=http_status.HTTP_404_NOT_FOUND
+                {"detail": "درخواست یافت نشد."},
+                status=http_status.HTTP_404_NOT_FOUND,
             )
 
-        passenger_request = services.cancel_request(passenger_request)
-        output = PassengerRequestSerializer(passenger_request)
-        return Response(output.data, status=http_status.HTTP_200_OK)
+        # لغو درخواست
+        passenger_request = services.cancel_request(
+            passenger_request,
+        )
+
+        # Serialize نتیجه
+        output = PassengerRequestSerializer(
+            passenger_request,
+        )
+
+        return Response(
+            output.data,
+            status=http_status.HTTP_200_OK,
+        )
 
 
 class AdminPassengerRequestListView(APIView):
     """
-    لیست تمام PassengerRequestهای سیستم — فقط برای Admin.
+    لیست تمام PassengerRequestهای سیستم برای Admin.
 
     POST /api/matching/admin/list/
+
     Body:
     {
         "page": 1,
         "page_size": 20
     }
     """
+
     permission_classes = [IsAuthenticated, IsAdmin]
 
     def post(self, request):
-        page = int(request.data.get("page", 1))
-        page_size = int(request.data.get("page_size", 20))
 
-        queryset = PassengerRequest.objects.all().order_by("-created_at")
+        # دریافت pagination
+        page = int(
+            request.data.get("page", 1),
+        )
+
+        page_size = int(
+            request.data.get("page_size", 20),
+        )
+
+        # دریافت درخواست‌ها از جدیدترین به قدیمی‌ترین
+        queryset = PassengerRequest.objects.all().order_by(
+            "-created_at",
+        )
+
+        # تعداد کل
         total_count = queryset.count()
 
+        # محاسبه محدوده صفحه
         start = (page - 1) * page_size
         end = start + page_size
+
+        # دریافت نتایج صفحه فعلی
         results = queryset[start:end]
 
-        serializer = AdminPassengerRequestSerializer(results, many=True)
+        # Serialize برای Admin
+        serializer = AdminPassengerRequestSerializer(
+            results,
+            many=True,
+        )
 
-        return Response({
-            "count": total_count,
-            "page": page,
-            "page_size": page_size,
-            "results": serializer.data,
-        })
+        return Response(
+            {
+                "count": total_count,
+                "page": page,
+                "page_size": page_size,
+                "results": serializer.data,
+            }
+        )
 
 
 class AdminAcceptedRequestListView(APIView):
     """
-    لیست درخواست‌های مسافری که Accept شده‌اند (شبیه "سفرهای در حال انجام")
-    فقط برای Admin.
+    لیست PassengerRequestهای ACCEPTED برای Admin.
 
-    توجه: چون اپ trip هنوز نوشته نشده، این لیست معادل واقعی "سفر"
-    نیست؛ فقط PassengerRequestهایی را نشان می‌دهد که مسافر پیشنهاد
-    راننده را قبول کرده است. وقتی trip نوشته شود، این Endpoint باید
-    به لیست Trip واقعی منتقل شود.
-
-    POST /api/matching/admin/accepted/
-    Body:
-    {
-        "page": 1,
-        "page_size": 20
-    }
+    این لیست فعلاً جایگزین موقت Trip است.
+    بعد از پیاده‌سازی اپ trip، اطلاعات واقعی سفر باید
+    از Trip خوانده شود.
     """
+
     permission_classes = [IsAuthenticated, IsAdmin]
 
     def post(self, request):
-        page = int(request.data.get("page", 1))
-        page_size = int(request.data.get("page_size", 20))
 
+        # دریافت pagination
+        page = int(
+            request.data.get("page", 1),
+        )
+
+        page_size = int(
+            request.data.get("page_size", 20),
+        )
+
+        # فقط درخواست‌هایی که Passenger قبول کرده است.
         queryset = PassengerRequest.objects.filter(
-            status=PassengerRequest.Status.ACCEPTED
-        ).order_by("-updated_at")
+            status=PassengerRequest.Status.ACCEPTED,
+        ).order_by(
+            "-updated_at",
+        )
+
+        # تعداد کل
         total_count = queryset.count()
 
+        # محاسبه محدوده صفحه
         start = (page - 1) * page_size
         end = start + page_size
+
+        # دریافت نتایج
         results = queryset[start:end]
 
-        serializer = AdminPassengerRequestSerializer(results, many=True)
+        # Serialize برای Admin
+        serializer = AdminPassengerRequestSerializer(
+            results,
+            many=True,
+        )
 
-        return Response({
-            "count": total_count,
-            "page": page,
-            "page_size": page_size,
-            "results": serializer.data,
-        })
+        return Response(
+            {
+                "count": total_count,
+                "page": page,
+                "page_size": page_size,
+                "results": serializer.data,
+            }
+        )

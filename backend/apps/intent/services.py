@@ -1,5 +1,3 @@
-# intent/services.py
-
 """
 Intent Services
 ===============
@@ -12,13 +10,16 @@ View فقط این توابع را صدا می‌زند.
 
     PENDING → LOCKED → ACTIVE → COMPLETED
 
-هر Intent باید دقیقاً همین مسیر را طی کند و امکان پرش یا برگشت به عقب وجود ندارد.
+بعد از ACTIVE شدن Intent، یک Auction فعال نیز برای آن ساخته می‌شود:
+
+    DriverIntent → Auction → Matching
 """
 
 from django.db import transaction
 from django.utils import timezone
-from django.contrib.gis.measure import D
+
 from apps.accounts.models import User
+from apps.auction.services import create_auction
 from core.exceptions import (
     EligibilityError,
     InvalidStateTransitionError,
@@ -29,18 +30,20 @@ from .models import DriverIntent, LockedDestination
 
 # ---------------------------------------------------------------------------
 # ثابت‌های مربوط به قوانین Eligibility
-# طبق اصل امنیتی README: "پارامترها نباید Hardcode شوند و باید از policy خوانده شوند".
-# فعلاً چون اپ policy هنوز منطق Runtime ندارد، این مقادیر به‌صورت موقت اینجا
-# تعریف شده‌اند. وقتی policy تکمیل شد، این دو خط باید از آن‌جا خوانده شوند.
 # ---------------------------------------------------------------------------
-MIN_TRIP_DISTANCE_METERS = 500  # حداقل فاصله مجاز بین مبدأ و مقصد
+# فعلاً این مقدار Hardcode شده است.
+# بعداً با تکمیل اپ policy باید از Policy خوانده شود.
+# ---------------------------------------------------------------------------
+MIN_TRIP_DISTANCE_METERS = 500
 
 
 def _get_active_statuses():
     """
     وضعیت‌هایی که یعنی راننده در حال حاضر یک Intent «در جریان» دارد.
+
     این تابع کمکی برای جلوگیری از تکرار کد در چند جای این فایل است.
     """
+
     return [
         DriverIntent.Status.PENDING,
         DriverIntent.Status.LOCKED,
@@ -49,26 +52,34 @@ def _get_active_statuses():
 
 
 def create_driver_intent(driver, origin_point, destination_point):
+    """
+    ایجاد Intent جدید برای راننده.
+
+    در این مرحله Intent هنوز PENDING است و هنوز وارد Auction نشده است.
+    """
+
+    # فقط کاربران با نقش Driver می‌توانند Intent ایجاد کنند.
     if driver.role != User.Role.DRIVER:
-        raise EligibilityError("فقط کاربران با نقش راننده می‌توانند مسیر ثبت کنند.")
+        raise EligibilityError(
+            "فقط کاربران با نقش راننده می‌توانند مسیر ثبت کنند."
+        )
 
-    # --- بررسی فاصله با استفاده از Distance واقعی GeoDjango ---
-    # چون فیلدها geography=True هستند، متد distance() یک عدد بر حسب متر
-    # برمی‌گرداند وقتی PointField هر دو geography باشند و از .distance()
-    # روی QuerySet استفاده شود. برای مقایسه مستقیم بین دو Point در پایتون
-    # (بدون Query)، از geopy یا محاسبه Haversine دستی استفاده می‌کنیم
-    # تا وابسته به دیتابیس نباشیم:
-    from math import radians, sin, cos, sqrt, atan2
+    # محاسبه فاصله واقعی مبدأ تا مقصد.
+    distance_meters = haversine_meters(
+        origin_point,
+        destination_point,
+    )
 
-    distance_meters = haversine_meters(origin_point, destination_point)
-
+    # جلوگیری از ثبت مسیرهای بسیار کوتاه.
     if distance_meters < MIN_TRIP_DISTANCE_METERS:
         raise EligibilityError(
             "فاصله مبدأ تا مقصد بسیار کم است و قابل ثبت به‌عنوان Intent نیست."
         )
 
+    # هر راننده در هر لحظه فقط می‌تواند یک Intent در جریان داشته باشد.
     has_active_intent = DriverIntent.objects.filter(
-        driver=driver, status__in=_get_active_statuses()
+        driver=driver,
+        status__in=_get_active_statuses(),
     ).exists()
 
     if has_active_intent:
@@ -76,6 +87,7 @@ def create_driver_intent(driver, origin_point, destination_point):
             "شما در حال حاضر یک Intent فعال دارید و نمی‌توانید Intent جدید ثبت کنید."
         )
 
+    # ایجاد Intent در وضعیت اولیه PENDING.
     return DriverIntent.objects.create(
         driver=driver,
         origin_point=origin_point,
@@ -89,98 +101,138 @@ def lock_destination(intent: DriverIntent):
     """
     مرحله ۲: قفل کردن مقصد.
 
-    این تابع باید Atomic باشد چون طبق اصل امنیتی README، مقصد قفل‌شده
-    نباید هرگز در حالت میانی (نصفه‌کاره) باقی بماند؛ یا کل عملیات
-    با موفقیت انجام می‌شود یا اصلاً هیچ تغییری اعمال نمی‌شود.
+    این عملیات Atomic است تا ایجاد LockedDestination و تغییر وضعیت
+    Intent همیشه با هم انجام شوند.
 
-    select_for_update باعث می‌شود اگر دو Request همزمان برای یک Intent
-    بیایند (مثلاً به دلیل Retry شبکه)، فقط یکی از آن‌ها موفق شود.
+    select_for_update نیز از Race Condition در درخواست‌های همزمان جلوگیری می‌کند.
     """
 
-    # --- قفل کردن ردیف در سطح دیتابیس برای جلوگیری از Race Condition ---
-    intent = DriverIntent.objects.select_for_update().get(pk=intent.pk)
+    # قفل کردن ردیف Intent در سطح دیتابیس.
+    intent = DriverIntent.objects.select_for_update().get(
+        pk=intent.pk
+    )
 
-    # --- بررسی اینکه Intent در وضعیت درستی برای Lock شدن باشد ---
+    # فقط Intentهای PENDING قابلیت Lock شدن دارند.
     if intent.status != DriverIntent.Status.PENDING:
         raise InvalidStateTransitionError(
             f"Intent در وضعیت «{intent.status}» قابل Lock شدن نیست. "
             f"فقط Intentهای PENDING قابل Lock هستند."
         )
 
-    # --- بررسی اینکه قبلاً یک LockedDestination برای این Intent ساخته نشده باشد ---
-    # (این حالت نباید عملاً رخ دهد چون status چک شد، اما به‌عنوان لایه ایمنی اضافه نگه داشته می‌شود)
+    # جلوگیری از ایجاد Lock تکراری.
     if hasattr(intent, "locked_destination"):
-        raise InvalidStateTransitionError("این Intent قبلاً Lock شده است.")
+        raise InvalidStateTransitionError(
+            "این Intent قبلاً Lock شده است."
+        )
 
-    # --- ساخت رکورد رسمی Lock ---
+    # ایجاد رکورد رسمی LockedDestination.
     LockedDestination.objects.create(
         driver_intent=intent,
         locked_point=intent.destination_point,
     )
 
-    # --- به‌روزرسانی وضعیت Intent ---
+    # تغییر وضعیت Intent به LOCKED.
     intent.status = DriverIntent.Status.LOCKED
     intent.locked_at = timezone.now()
-    intent.save(update_fields=["status", "locked_at", "updated_at"])
+
+    intent.save(
+        update_fields=[
+            "status",
+            "locked_at",
+            "updated_at",
+        ]
+    )
 
     return intent
 
 
 def check_eligibility(intent: DriverIntent) -> bool:
     """
-    مرحله ۳: بررسی واجد شرایط بودن یک Intent برای فعال شدن.
+    مرحله ۳: بررسی واجد شرایط بودن Intent برای فعال شدن.
 
-    این تابع فقط True/False برنمی‌گرداند؛ در صورت رد شدن شرایط،
-    Exception پرتاب می‌کند تا دلیل رد شدن برای Caller (و در نتیجه Frontend) مشخص باشد.
-
-    بررسی‌های فعلی (نسخه ساده، قابل توسعه در آینده):
-        ۱. Intent باید در وضعیت LOCKED باشد.
-        ۲. راننده باید is_phone_verified = True باشد
-           (طبق accounts، بدون تایید شماره تلفن نباید وارد فاز Auction شود).
-
-    نکته: در آینده وقتی اپ trust تکمیل شود، بررسی TrustScore هم
-    باید به همین تابع اضافه شود تا تمام منطق Eligibility در یک‌جا متمرکز بماند.
+    در صورت رد شدن هر شرط، Exception مناسب پرتاب می‌شود.
     """
 
-    # --- بررسی وضعیت فعلی Intent ---
+    # Intent باید در وضعیت LOCKED باشد.
     if intent.status != DriverIntent.Status.LOCKED:
         raise InvalidStateTransitionError(
             f"Intent در وضعیت «{intent.status}» قابل بررسی Eligibility نیست. "
             f"فقط Intentهای LOCKED قابل بررسی هستند."
         )
 
-    # --- بررسی تایید شماره تلفن راننده ---
+    # راننده باید شماره تلفن تأییدشده داشته باشد.
     if not intent.driver.is_phone_verified:
         raise EligibilityError(
             "شماره تلفن راننده تایید نشده است و Intent نمی‌تواند فعال شود."
         )
 
-    # در صورت عبور از تمام شرط‌ها، راننده واجد شرایط شناخته می‌شود
+    # در صورت عبور از تمام بررسی‌ها، Intent واجد شرایط است.
     return True
 
 
 @transaction.atomic
-def activate_intent(intent: DriverIntent):
+def activate_intent(
+    intent: DriverIntent,
+    discount_percent: float,
+    duration_minutes: int | None = None,
+):
     """
-    مرحله ۴: فعال‌سازی نهایی Intent پس از عبور موفق از check_eligibility.
+    مرحله ۴: فعال‌سازی Intent و ایجاد Auction.
 
-    این تابع خودش check_eligibility را صدا می‌زند تا Caller مجبور نباشد
-    ترتیب صدا زدن توابع را حفظ کند و امکان فراموش کردن این چک از بین برود.
+    این مرحله عمداً به‌صورت یک Transaction انجام می‌شود:
 
-    پس از فعال شدن، این Intent آماده ورود به فاز بعدی زنجیره
-    (matching → auction) است.
+        LOCKED Intent
+            ↓
+        Eligibility
+            ↓
+        Intent = ACTIVE
+            ↓
+        Auction = ACTIVE
+
+    اگر ساخت Auction به هر دلیلی شکست بخورد، تغییر وضعیت Intent نیز
+    Rollback می‌شود و Intent در وضعیت LOCKED باقی می‌ماند.
+
+    Args:
+        intent:
+            Intent موردنظر برای فعال‌سازی.
+
+        discount_percent:
+            درصد تخفیفی که راننده برای Auction تعیین کرده است.
+
+        duration_minutes:
+            مدت فعال بودن Auction.
+            اگر None باشد، create_auction مقدار پیش‌فرض خودش را استفاده می‌کند.
     """
 
-    intent = DriverIntent.objects.select_for_update().get(pk=intent.pk)
+    # قفل کردن Intent برای جلوگیری از فعال‌سازی همزمان.
+    intent = DriverIntent.objects.select_for_update().get(
+        pk=intent.pk
+    )
 
-    # --- اجرای بررسی Eligibility ---
-    # اگر شرایط برقرار نباشد، این تابع خودش Exception مناسب را پرتاب می‌کند
+    # بررسی Eligibility قبل از فعال‌سازی.
     check_eligibility(intent)
 
-    # --- تغییر وضعیت به ACTIVE ---
+    # تغییر وضعیت Intent به ACTIVE.
     intent.status = DriverIntent.Status.ACTIVE
-    intent.save(update_fields=["status", "updated_at"])
 
+    intent.save(
+        update_fields=[
+            "status",
+            "updated_at",
+        ]
+    )
+
+    # بعد از فعال شدن Intent، Auction مربوط به آن ساخته می‌شود.
+    #
+    # چون این تابع داخل transaction.atomic قرار دارد،
+    # اگر create_auction خطا بدهد، تغییر وضعیت Intent نیز Rollback می‌شود.
+    create_auction(
+        driver_intent=intent,
+        discount_percent=discount_percent,
+        duration_minutes=duration_minutes,
+    )
+
+    # Intent فعال‌شده را برمی‌گردانیم.
     return intent
 
 
@@ -189,36 +241,43 @@ def complete_intent(intent: DriverIntent):
     """
     مرحله پایانی: علامت‌گذاری Intent به‌عنوان تکمیل‌شده.
 
-    این تابع باید از اپ trip صدا زده شود، دقیقاً در لحظه‌ای که
-    سفر مرتبط با این Intent به پایان می‌رسد (Trip.status = completed).
-    این‌جا مسئولیت trip بررسی نمی‌شود؛ فقط فرض بر این است که
-    Caller (یعنی سرویس trip) در زمان درست این تابع را صدا می‌زند.
+    این تابع معمولاً باید از اپ trip صدا زده شود،
+    زمانی که سفر مرتبط با Intent به پایان رسیده است.
     """
 
-    intent = DriverIntent.objects.select_for_update().get(pk=intent.pk)
+    # قفل کردن Intent برای جلوگیری از تغییر همزمان.
+    intent = DriverIntent.objects.select_for_update().get(
+        pk=intent.pk
+    )
 
+    # فقط Intentهای ACTIVE قابلیت تکمیل شدن دارند.
     if intent.status != DriverIntent.Status.ACTIVE:
         raise InvalidStateTransitionError(
             f"Intent در وضعیت «{intent.status}» قابل تکمیل شدن نیست. "
             f"فقط Intentهای ACTIVE قابل تکمیل هستند."
         )
 
+    # تغییر وضعیت به COMPLETED.
     intent.status = DriverIntent.Status.COMPLETED
-    intent.save(update_fields=["status", "updated_at"])
+
+    intent.save(
+        update_fields=[
+            "status",
+            "updated_at",
+        ]
+    )
 
     return intent
 
 
 def get_active_intent_for_driver(driver):
     """
-    تابع کمکی: برگرداندن Intent فعال فعلی یک راننده (در صورت وجود).
+    برگرداندن Intent فعال فعلی یک راننده.
 
-    این تابع در Viewها برای نمایش «آیا این راننده الان Intent باز دارد؟»
-    استفاده می‌شود، مثلاً در صفحه اصلی اپ راننده.
-
-    اگر Intent فعالی وجود نداشته باشد، None برمی‌گردد
-    (به‌جای پرتاب Exception، چون نبودِ Intent فعال یک خطا نیست).
+    اگر Intent فعالی وجود نداشته باشد، None برمی‌گرداند.
     """
+
     return DriverIntent.objects.filter(
-        driver=driver, status__in=_get_active_statuses()
+        driver=driver,
+        status__in=_get_active_statuses(),
     ).first()
