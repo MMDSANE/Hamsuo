@@ -27,7 +27,6 @@ from core.exceptions import (
 from core.utils import haversine_meters
 from .models import DriverIntent, LockedDestination
 
-
 # ---------------------------------------------------------------------------
 # ثابت‌های مربوط به قوانین Eligibility
 # ---------------------------------------------------------------------------
@@ -35,6 +34,10 @@ from .models import DriverIntent, LockedDestination
 # بعداً با تکمیل اپ policy باید از Policy خوانده شود.
 # ---------------------------------------------------------------------------
 MIN_TRIP_DISTANCE_METERS = 500
+
+# حداقل امتیاز موردنیاز راننده برای ثبت این نوع سفر.
+# امتیاز راننده از 0 تا 5 است.
+MIN_DRIVER_RATING = 4.00
 
 
 def _get_active_statuses():
@@ -166,15 +169,22 @@ def check_eligibility(intent: DriverIntent) -> bool:
             "شماره تلفن راننده تایید نشده است و Intent نمی‌تواند فعال شود."
         )
 
+    # راننده باید حداقل امتیاز 4 از 5 داشته باشد.
+    if intent.driver.driver_profile.rating < MIN_DRIVER_RATING:
+        raise EligibilityError(
+            "امتیاز راننده برای ثبت این نوع سفر کافی نیست. "
+            "حداقل امتیاز موردنیاز 4 از 5 است."
+        )
+
     # در صورت عبور از تمام بررسی‌ها، Intent واجد شرایط است.
     return True
 
 
 @transaction.atomic
 def activate_intent(
-    intent: DriverIntent,
-    discount_percent: float,
-    duration_minutes: int | None = None,
+        intent: DriverIntent,
+        discount_percent: float,
+        duration_minutes: int | None = None,
 ):
     """
     مرحله ۴: فعال‌سازی Intent و ایجاد Auction.

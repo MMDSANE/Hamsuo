@@ -140,6 +140,13 @@ class DriverProfile(models.Model):
         related_name="driver_profile",
     )
 
+    # امتیاز فعلی راننده از 0 تا 5.
+    rating = models.DecimalField(
+        max_digits=3,
+        decimal_places=2,
+        default=0.00,
+    )
+
     national_id = models.CharField(
         max_length=20,
         unique=True,
