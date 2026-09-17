@@ -67,6 +67,19 @@ def create_driver_intent(driver, origin_point, destination_point):
             "فقط کاربران با نقش راننده می‌توانند مسیر ثبت کنند."
         )
 
+    # راننده باید حداقل امتیاز موردنیاز را داشته باشد.
+    if driver.driver_profile.rating < MIN_DRIVER_RATING:
+        raise EligibilityError(
+            "امتیاز راننده برای ثبت این نوع سفر کافی نیست. "
+            "حداقل امتیاز موردنیاز 4 از 5 است."
+        )
+
+    # شماره تلفن راننده نیز باید تأیید شده باشد.
+    if not driver.is_phone_verified:
+        raise EligibilityError(
+            "شماره تلفن راننده تایید نشده است و نمی‌تواند Intent ایجاد کند."
+        )
+
     # محاسبه فاصله واقعی مبدأ تا مقصد.
     distance_meters = haversine_meters(
         origin_point,
@@ -279,6 +292,45 @@ def complete_intent(intent: DriverIntent):
 
     return intent
 
+@transaction.atomic
+def cancel_intent(intent: DriverIntent):
+    """
+    لغو کردن Intent توسط راننده.
+
+    این عملیات با تکمیل Intent تفاوت دارد:
+
+        CANCEL
+        PENDING / LOCKED / ACTIVE
+                    ↓
+                CANCELLED
+
+    در مقابل، COMPLETED فقط زمانی اتفاق می‌افتد که
+    سفر واقعی در اپ Trip به پایان رسیده باشد.
+    """
+
+    # قفل کردن Intent برای جلوگیری از تغییر همزمان.
+    intent = DriverIntent.objects.select_for_update().get(
+        pk=intent.pk
+    )
+
+    # فقط Intentهای در جریان قابلیت لغو شدن دارند.
+    if intent.status not in _get_active_statuses():
+        raise InvalidStateTransitionError(
+            f"Intent در وضعیت «{intent.status}» قابل لغو شدن نیست. "
+            f"فقط Intentهای در جریان قابل لغو هستند."
+        )
+
+    # تغییر وضعیت Intent به CANCELLED.
+    intent.status = DriverIntent.Status.CANCELLED
+
+    intent.save(
+        update_fields=[
+            "status",
+            "updated_at",
+        ]
+    )
+
+    return intent
 
 def get_active_intent_for_driver(driver):
     """

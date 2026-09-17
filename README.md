@@ -1,50 +1,32 @@
-# HAMSUO | همسو — وضعیت فنی فعلی پروژه
+# HAMSUO | همسو
 
-> این سند مرجع ادامه توسعه پروژه برای AI Agent بعدی است.
-> ساختار، نام Appها و تصمیمات معماری ثابت هستند و نباید بدون درخواست صریح کاربر تغییر کنند.
+## Technical Handoff & Current System State
+
+> این سند مرجع اصلی ادامه توسعه پروژه HAMSUO است.
 >
-> مهم:
-> این README باید همیشه با وضعیت واقعی کد هماهنگ باشد.
-> قبل از تغییر معماری یا نام‌گذاری، ابتدا این سند و کد فعلی بررسی شود.
+> هدف این README این است که یک AI Agent یا Developer جدید بتواند پروژه را از وضعیت فعلی ادامه دهد، بدون اینکه کاربر مجبور باشد تمام فایل‌های پروژه و تصمیمات قبلی را دوباره توضیح دهد.
+>
+> **قبل از هر تغییر، این سند + کد فعلی مرتبط با همان مرحله باید بررسی شوند.**
+>
+> ساختار Appها، نام Modelها، Serviceها و تصمیمات معماری بدون درخواست صریح کاربر نباید تغییر کنند.
 
 ---
 
-# مفهوم محصول
+# 1. Product
 
-HAMSUO یک Reverse Ride-Hailing Auction Layer است.
-
-جریان اصلی محصول:
+HAMSUO یک:
 
 ```text
-Driver Intent
-      ↓
-Route Lock
-      ↓
-Driver sets fixed discount
-      ↓
-Auction
-      ↓
-Passenger Matching
-      ↓
-Passenger Accept / Reject
-      ↓
-Trip
-````
-
-### قانون مهم Auction
-
-Auction در HAMSUO به معنی چانه‌زنی یا پیشنهاد قیمت توسط Passenger نیست.
-
-راننده خودش درصد تخفیف را تعیین می‌کند.
-
-مثلاً:
-
-```text
-Driver:
-20% discount
+Reverse Ride-Hailing Auction Layer
 ```
 
-Passenger فقط می‌تواند:
+است.
+
+ایده اصلی:
+
+راننده ابتدا مسیر خود را مشخص می‌کند و برای آن یک تخفیف ثابت تعیین می‌کند.
+
+Passengerها در صورت سازگاری مسیر می‌توانند آن سفر را ببینند و:
 
 ```text
 Accept
@@ -52,54 +34,251 @@ Accept
 Reject
 ```
 
-بنابراین:
+کنند.
 
-```text
-Driver → تعیین تخفیف
-Passenger → قبول / رد
-```
+Passenger قیمت جدید پیشنهاد نمی‌دهد.
 
 ---
 
-# وضعیت کلی پروژه
+# 2. Product Flow
 
-```text
-accounts   ✅
-intent     ✅
-auction    ✅
-matching   ✅
-trip       ⏳
-safety     ⏳
-trust      ⏳
-settlement ⏳
-anomaly    ⏳
-policy     🟡 زیرساخت اولیه استفاده شده
-realtime   ⏳
-Celery     ⏳
-frontend   ⏳
-```
-
-تا اینجا هسته اصلی:
+Flow اصلی سیستم:
 
 ```text
 Driver
-  ↓
-Intent
-  ↓
-Lock
-  ↓
+  │
+  ▼
+Driver Intent
+  │
+  ▼
+Route Lock
+  │
+  ▼
+Eligibility
+  │
+  ▼
 Auction
-  ↓
-Matching
-  ↓
+  │
+  ▼
+Passenger Matching
+  │
+  ▼
 Passenger Accept / Reject
+  │
+  ▼
+Trip
+  │
+  ├────────► Safety
+  ├────────► Trust
+  ├────────► Settlement
+  │
+  ▼
+Trip Completed
+  │
+  ▼
+Intent Completed
 ```
-
-پیاده‌سازی و APIهای اصلی آن تست شده‌اند.
 
 ---
 
-# `accounts` ✅
+# 3. Current Project Status
+
+وضعیت واقعی فعلی:
+
+```text
+accounts    ✅
+intent      ✅
+auction     ✅
+matching    ✅
+trip        ✅
+safety      ⏳
+trust       ⏳
+settlement  ⏳
+anomaly     ⏳
+policy      🟡
+realtime    ⏳
+Celery      ⏳
+frontend    ⏳
+```
+
+بنابراین:
+
+```text
+Accounts
+   ↓
+Intent
+   ↓
+Auction
+   ↓
+Matching
+   ↓
+Trip
+```
+
+تا این مرحله پیاده‌سازی شده است.
+
+**قدم بعدی اصلی: `safety`**
+
+---
+
+# 4. Technology Stack
+
+```text
+Python 3.13
+Django 5.2
+Django REST Framework
+PostgreSQL
+PostGIS
+Django Channels
+Redis
+Celery
+Celery Beat
+django-filter
+drf-spectacular
+CORS
+React
+Vite
+Axios
+React Router
+Mapbox / نشان
+Gunicorn
+Nginx
+```
+
+---
+
+# 5. Project Architecture
+
+Domain Apps:
+
+```text
+apps/
+├── accounts/
+├── intent/
+├── auction/
+├── matching/
+├── trip/
+├── safety/
+├── trust/
+├── settlement/
+├── anomaly/
+└── policy/
+```
+
+Infrastructure:
+
+```text
+core/
+realtime/
+```
+
+نکته مهم:
+
+```text
+core
+realtime
+```
+
+Domain App نیستند.
+
+---
+
+# 6. Golden Architecture Rules
+
+## Rule 1 — Service Layer
+
+Business Logic باید داخل:
+
+```text
+services.py
+```
+
+باشد.
+
+View فقط باید:
+
+```text
+Request
+  ↓
+Validation
+  ↓
+Service
+  ↓
+Response
+```
+
+را انجام دهد.
+
+---
+
+## Rule 2 — No IDs in URL
+
+یکی از قوانین اصلی HAMSUO:
+
+```text
+NO IDs IN URL PATHS
+```
+
+نباید APIهایی مثل این طراحی شوند:
+
+```text
+/trip/<id>/
+/auction/<id>/accept/
+/intent/<id>/complete/
+```
+
+در عوض سیستم از:
+
+```text
+request.user
+```
+
+و در صورت نیاز Request Body استفاده می‌کند.
+
+نمونه:
+
+```text
+POST /api/trip/start/
+POST /api/trip/complete/
+POST /api/auction/accept/
+POST /api/auction/reject/
+```
+
+---
+
+## Rule 3 — Incremental Development
+
+هر تغییر:
+
+```text
+Inspect
+ ↓
+Implement
+ ↓
+Test
+ ↓
+Verify
+ ↓
+Update README
+```
+
+باشد.
+
+---
+
+## Rule 4 — Do Not Redesign Working Code
+
+اگر یک Flow فعلی کار می‌کند:
+
+```text
+DO NOT REWRITE IT
+```
+
+فقط برای تمیزتر بودن معماری، سیستم موجود بازطراحی نشود.
+
+---
+
+# 7. Accounts
 
 مسئول:
 
@@ -108,12 +287,13 @@ Authentication
 Users
 Roles
 Profiles
-Driver Application
+Permissions
 OTP
 Admin
+JWT
 ```
 
-Roleها:
+Roles:
 
 ```text
 DRIVER
@@ -121,7 +301,7 @@ PASSENGER
 ADMIN
 ```
 
-Permissions موجود:
+Permissions:
 
 ```text
 IsDriver
@@ -130,11 +310,11 @@ IsAdmin
 IsDriverOrPassenger
 ```
 
+---
+
 ## DriverProfile
 
-اطلاعات راننده در `DriverProfile` نگهداری می‌شود.
-
-از جمله:
+اطلاعات راننده:
 
 ```text
 national_id
@@ -147,9 +327,7 @@ is_active_driver
 rating
 ```
 
-### Driver Rating
-
-امتیاز راننده از `0.00` تا `5.00` است:
+Rating:
 
 ```python
 rating = models.DecimalField(
@@ -159,29 +337,25 @@ rating = models.DecimalField(
 )
 ```
 
-قانون فعلی HAMSUO:
+محدوده:
 
 ```text
-rating >= 4.00
-        ↓
-Driver می‌تواند این نوع سفر را ثبت کند
+0.00 → 5.00
 ```
 
-و:
+قانون فعلی:
 
 ```text
-rating < 4.00
+Driver Rating >= 4.00
         ↓
-Driver اجازه فعال کردن Intent را ندارد
+Eligible
 ```
 
-در حال حاضر مقدار Rating در `DriverProfile` نگهداری می‌شود.
-
-محاسبه و به‌روزرسانی واقعی Rating در آینده توسط اپ `trust` انجام خواهد شد.
+Rating در آینده توسط `trust` محاسبه و به‌روزرسانی خواهد شد.
 
 ---
 
-# `intent` ✅
+# 8. Intent
 
 مسئول:
 
@@ -189,7 +363,8 @@ Driver اجازه فعال کردن Intent را ندارد
 Driver Intent
 Route Lock
 Eligibility
-فعال‌سازی Intent
+Intent Activation
+Intent Completion
 ```
 
 Models:
@@ -199,7 +374,9 @@ DriverIntent
 LockedDestination
 ```
 
-State Machine:
+---
+
+## Intent State Machine
 
 ```text
 PENDING
@@ -211,9 +388,11 @@ ACTIVE
 COMPLETED
 ```
 
-## Intent Flow
+---
 
-راننده:
+## Intent Creation
+
+Driver ارسال می‌کند:
 
 ```text
 origin
@@ -222,61 +401,53 @@ discount_percent
 duration_minutes
 ```
 
-را مشخص می‌کند.
-
-سپس:
+Flow:
 
 ```text
-Create Intent
-      ↓
+POST /api/intent/create/
+        ↓
+create_driver_intent()
+        ↓
 PENDING
-      ↓
-Lock Destination
-      ↓
+        ↓
+lock_destination()
+        ↓
 LOCKED
-      ↓
-Eligibility Check
-      ↓
+        ↓
+check_eligibility()
+        ↓
+activate_intent()
+        ↓
 ACTIVE
 ```
 
-بعد از ACTIVE شدن:
+بعد از Active شدن:
 
 ```text
-DriverIntent
-      ↓
-Auction
+activate_intent()
+        ↓
+create_auction()
 ```
 
-ساخته می‌شود.
+---
 
-## Eligibility فعلی
+## Intent Eligibility
 
-برای فعال شدن Intent، موارد زیر بررسی می‌شوند:
+شرایط:
 
 ```text
-1. Intent باید LOCKED باشد
-2. شماره تلفن Driver باید تأیید شده باشد
-3. Driver Rating باید >= 4.00 باشد
+phone verified
+AND
+rating >= 4.00
+AND
+distance >= 500m
+AND
+driver has no other active intent
 ```
 
-همچنین در زمان ایجاد Intent:
-
-```text
-حداقل فاصله مبدأ تا مقصد = 500 متر
-```
-
-و هر Driver در هر لحظه فقط یک Intent فعال می‌تواند داشته باشد.
+---
 
 ## Intent Services
-
-فایل:
-
-```text
-apps/intent/services.py
-```
-
-توابع اصلی:
 
 ```text
 create_driver_intent()
@@ -287,23 +458,21 @@ complete_intent()
 get_active_intent_for_driver()
 ```
 
-Business Logic در Service Layer قرار دارد.
-
 ---
 
-# `auction` ✅
+# 9. Auction
 
 مسئول:
 
 ```text
-ساخت فرصت سفر
-مدیریت تخفیف راننده
-مدیریت وضعیت Auction
-مدیریت تصمیم Passenger
+Auction Creation
+Driver Discount
+Auction Lifecycle
+Passenger Decision
 Daily Quota
 ```
 
-## Models
+Models:
 
 ```text
 Auction
@@ -311,15 +480,9 @@ AuctionOffer
 DailyQuota
 ```
 
-### Auction
+---
 
-رابطه:
-
-```text
-DriverIntent 1 ─── 1 Auction
-```
-
-Status:
+## Auction State
 
 ```text
 PENDING
@@ -328,71 +491,66 @@ EXPIRED
 CLOSED
 ```
 
-اطلاعات مهم:
+---
+
+## Auction Creation
+
+ارتباط:
+
+```text
+DriverIntent
+      │
+      │ 1:1
+      ▼
+Auction
+```
+
+`activate_intent()` باعث ایجاد Auction می‌شود.
+
+---
+
+## Driver Discount
+
+Driver خودش تخفیف را تعیین می‌کند:
 
 ```text
 discount_percent
-activated_at
-expires_at
-status
 ```
 
-### AuctionOffer
+حد فعلی:
 
-AuctionOffer نشان‌دهنده تصمیم Passenger نسبت به Auction است.
+```text
+MAX_DISCOUNT_PERCENT = 30
+```
 
-Statusهای فعلی:
+Passenger نمی‌تواند این مقدار را تغییر دهد.
+
+---
+
+# 10. AuctionOffer
+
+AuctionOffer نشان‌دهنده تصمیم Passenger است.
 
 ```text
 ACCEPTED
 REJECTED
 ```
 
-رابطه:
+Flow:
 
 ```text
-Auction 1 ─── N AuctionOffer
+Passenger
+   │
+   ├── Accept
+   │
+   └── Reject
 ```
 
-هر Passenger برای یک Auction فقط یک تصمیم می‌تواند ثبت کند:
-
-```text
-Accept
-یا
-Reject
-```
-
-### نکته مهم
-
-Passenger قیمت جدید پیشنهاد نمی‌دهد.
-
-AuctionOffer به معنی:
-
-```text
-Passenger Decision
-```
-
-است، نه Price Negotiation.
-
-### DailyQuota
-
-برای محدود کردن تعداد Auctionهای روزانه Driver استفاده می‌شود.
-
-مقدار فعلی:
-
-```text
-DEFAULT_DAILY_QUOTA = 3
-```
+Passenger قیمت پیشنهاد نمی‌دهد.
 
 ---
 
-# Auction Services ✅
-
-فایل:
-
-```text
-apps/auction/services.py
-```
+# 11. Auction Service
 
 توابع اصلی:
 
@@ -407,76 +565,56 @@ reject_auction()
 get_active_auctions()
 ```
 
-### نکته مهم
+---
 
-`get_active_auctions()` هنوز لازم است.
+## Important Internal Connection
 
-اما فقط به‌عنوان Service داخلی برای Matching استفاده می‌شود.
+Matching مستقیماً Auction Model را مدیریت نمی‌کند.
 
-Endpoint عمومی:
+Matching از:
 
-```text
-GET /api/auction/active/
+```python
+get_active_auctions()
 ```
 
-در جریان اصلی محصول ضروری نیست و باید حذف شود.
+استفاده می‌کند.
 
-## Auction Constants
+بنابراین:
+
+```text
+Matching
+   ↓
+Auction Service
+   ↓
+Active Auctions
+```
+
+---
+
+# 12. DailyQuota
+
+هر Driver تعداد محدودی Auction روزانه دارد.
 
 فعلاً:
 
 ```text
-MAX_DISCOUNT_PERCENT = 30
-DEFAULT_AUCTION_DURATION_MINUTES = 10
 DEFAULT_DAILY_QUOTA = 3
 ```
 
-این مقادیر در آینده باید با تکمیل `policy` از Hardcode خارج شوند.
+این مقدار در آینده باید توسط `policy` مدیریت شود.
 
 ---
 
-# Auction API
-
-Endpointهای اصلی:
-
-```text
-POST /api/auction/accept/
-POST /api/auction/reject/
-POST /api/auction/admin/list/
-```
-
-### Passenger
-
-```text
-POST /api/auction/accept/
-POST /api/auction/reject/
-```
-
-Passenger فقط تصمیم می‌گیرد:
-
-```text
-Accept
-Reject
-```
-
-### Admin
-
-```text
-POST /api/auction/admin/list/
-```
-
----
-
-# `matching` ✅
+# 13. Matching
 
 مسئول:
 
 ```text
-Passenger Request
+PassengerRequest
 Route Matching
-Distance Calculation
+Distance
 Compatibility Score
-پیدا کردن بهترین Auction
+Best Auction
 ```
 
 Model:
@@ -485,270 +623,820 @@ Model:
 PassengerRequest
 ```
 
-## Matching Flow
+---
 
-Passenger:
+# 14. PassengerRequest
+
+Status:
 
 ```text
-origin
-destination
+PENDING
+MATCHED
+ACCEPTED
+REJECTED
+NO_MATCH
+CANCELLED
 ```
 
-را ارسال می‌کند.
-
-سپس:
+PassengerRequest یعنی:
 
 ```text
+Passenger is looking for a suitable trip.
+```
+
+در حالی که:
+
+```text
+Trip
+=
+An actual accepted journey.
+```
+
+این دو نباید با هم یکی شوند.
+
+---
+
+# 15. Passenger Request Flow
+
+```text
+Passenger
+   ↓
+POST /api/matching/request/
+   ↓
 PassengerRequest
-      ↓
-Matching
-      ↓
-Active Auctions
-      ↓
-Route Compatibility
-      ↓
-Distance Calculation
-      ↓
-Compatibility Score
-      ↓
-Best Match
+   ↓
+PENDING
+   ↓
+find_best_match()
+   ↓
+MATCHED
 ```
 
-## Matching
+اگر Match پیدا نشود:
 
-Matching برای پیدا کردن سفر مناسب از:
+```text
+NO_MATCH
+```
 
-```python
-get_active_auctions()
+اگر Passenger درخواست را لغو کند:
+
+```text
+CANCELLED
+```
+
+---
+
+# 16. Matching Algorithm
+
+Matching از:
+
+```text
+Active Auctions
 ```
 
 استفاده می‌کند.
 
-سپس:
+برای هر Auction:
 
-```python
-auction.driver_intent
+```text
+Auction
+   ↓
+DriverIntent
+   ↓
+Origin
+Destination
 ```
 
-را بررسی می‌کند.
+با PassengerRequest مقایسه می‌شود.
 
-و مسیر Passenger را با مسیر Driver مقایسه می‌کند.
+---
 
 ## Compatibility Score
 
-فعلاً:
+وزن فعلی:
 
 ```text
-Origin compatibility      → 40%
-Destination compatibility → 60%
+Origin      = 40%
+Destination = 60%
 ```
 
-محاسبه می‌شود.
-
-حداقل Score قابل قبول:
+حداقل Score:
 
 ```text
 MIN_ACCEPTABLE_SCORE = 0.5
 ```
 
-## نکته مهم معماری Matching
+---
 
-Matching فقط مسئول پیدا کردن Match است.
+## Matching Responsibility
 
-تصمیم نهایی Passenger متعلق به Auction Service است.
+Matching فقط Match پیدا می‌کند.
 
-یعنی:
+تصمیم Passenger در Matching انجام نمی‌شود.
 
 ```text
 Matching
-   ↓
-پیدا کردن Auction مناسب
-   ↓
+    ↓
+Find Auction
+    ↓
 Passenger
-   ↓
+    ↓
 Accept / Reject
-   ↓
+    ↓
 Auction Service
 ```
 
-توابع قدیمی:
+---
+
+# 17. Passenger Active Request Rule
+
+هر Passenger در هر لحظه فقط باید یک Request فعال داشته باشد.
+
+وضعیت‌های فعال:
 
 ```text
-accept_match()
-reject_match()
+PENDING
+MATCHED
+ACCEPTED
 ```
 
-دیگر بخشی از Flow اصلی نیستند و نباید دوباره به Matching برگردند.
+بنابراین:
+
+```text
+Passenger
+   ↓
+Request #1
+   ↓
+Still Active
+   ↓
+Request #2
+   ❌
+```
+
+اما پس از تعیین تکلیف:
+
+```text
+REJECTED
+NO_MATCH
+CANCELLED
+```
+
+می‌تواند Request جدید ایجاد کند.
+
+برای `ACCEPTED`، Lifecycle باید با Trip هماهنگ باشد:
+
+```text
+Request
+   ↓
+ACCEPTED
+   ↓
+Trip
+   ↓
+Trip COMPLETED
+   ↓
+Passenger can request again
+```
+
+این بخش باید در ادامه توسعه Trip/Passenger lifecycle با دقت حفظ شود.
 
 ---
 
-# Public Matching API
+# 18. Matching API
+
+Public:
 
 ```text
 POST /api/matching/request/
 POST /api/matching/cancel/
 ```
 
-Passenger:
-
-```text
-POST /api/matching/request/
-```
-
-درخواست Matching ایجاد می‌کند.
-
----
-
-# Admin Matching API
+Admin:
 
 ```text
 POST /api/matching/admin/list/
 POST /api/matching/admin/accepted/
 ```
 
-این بخش فعلاً برای مشاهده و مدیریت داده‌های Matching استفاده می‌شود.
-
-بعد از ساخت کامل `trip` بخشی از این منطق ممکن است به Trip منتقل یا ساده‌سازی شود.
-
 ---
 
-# جریان فعلی کامل
+# 19. Trip
+
+## وضعیت: COMPLETE ✅
+
+Trip در پروژه پیاده‌سازی شده و Flow اصلی آن تست شده است.
+
+مسئول:
 
 ```text
-                    ACCOUNTS
-                       │
-              ┌────────┴────────┐
-              ↓                 ↓
-           DRIVER            PASSENGER
-              │                 │
-              ↓                 ↓
-           INTENT        Passenger Request
-              │                 │
-              ↓                 │
-          LOCK DESTINATION      │
-              │                 │
-              ↓                 │
-        Eligibility             │
-        ├─ Phone verified       │
-        └─ Rating >= 4          │
-              │                 │
-              ↓                 │
-            AUCTION ←──── MATCHING
-              │
-              ↓
-       Passenger sees
-       suitable Auction
-              │
-        ┌─────┴─────┐
-        ↓           ↓
-      ACCEPT       REJECT
-        │           │
-        ↓           ↓
-    Auction      Auction
-     CLOSED       remains
-                  ACTIVE
+Accepted Auction
+↓
+Trip Creation
+↓
+TripPassenger
+↓
+Trip Lifecycle
+↓
+Trip Completion
 ```
 
 ---
 
-# Driver Rating در Flow
+# 20. Trip Model
 
-قانون Rating الان بخشی از Eligibility است:
+Status:
 
 ```text
-Driver
-  ↓
-Create Intent
-  ↓
-Lock Destination
-  ↓
-Check Eligibility
-  ↓
-Rating >= 4 ?
-  ├── NO  → Reject
-  │
-  └── YES
-        ↓
-      ACTIVE
-        ↓
-      Auction
+PENDING
+ONGOING
+COMPLETED
+CANCELLED
 ```
 
-بعداً:
+---
+
+# 21. TripPassenger
+
+برای اتصال Passenger به Trip استفاده می‌شود.
+
+Status:
+
+```text
+BOOKED
+PICKED_UP
+DROPPED_OFF
+CANCELLED
+```
+
+ارتباط:
 
 ```text
 Trip
   ↓
-Passenger Rating
+TripPassenger
   ↓
-Trust
-  ↓
-DriverProfile.rating
-  ↓
-Future Intent Eligibility
+Passenger
 ```
 
 ---
 
-# `trip` ⏳ NEXT PHASE
+# 22. Auction → Trip Connection
 
-این اپ هنوز پیاده‌سازی نشده و مرحله بعدی پروژه است.
+مهم‌ترین اتصال فعلی سیستم:
+
+```text
+AuctionOffer
+      ↓
+ACCEPTED
+      ↓
+create_trip_from_accepted_offer()
+      ↓
+Trip
+      ↓
+TripPassenger
+      ↓
+Auction CLOSED
+```
+
+یعنی Accept کردن Auction فقط یک رکورد Offer نمی‌سازد.
+
+بلکه باعث ایجاد Trip واقعی نیز می‌شود.
+
+---
+
+# 23. Trip Services
+
+توابع اصلی:
+
+```text
+create_trip_from_accepted_offer()
+start_trip()
+complete_trip()
+```
+
+---
+
+# 24. Trip API
+
+```text
+GET  /api/trip/current/
+POST /api/trip/start/
+POST /api/trip/complete/
+```
+
+هیچ IDای در URL استفاده نمی‌شود.
+
+---
+
+# 25. Trip Start
+
+Driver:
+
+```text
+POST /api/trip/start/
+```
+
+را ارسال می‌کند.
+
+سیستم Trip مربوط به Driver را پیدا می‌کند.
+
+Flow:
+
+```text
+PENDING
+   ↓
+ONGOING
+```
+
+---
+
+# 26. Trip Completion
+
+Driver:
+
+```text
+POST /api/trip/complete/
+```
+
+را ارسال می‌کند.
+
+Flow:
+
+```text
+ONGOING
+   ↓
+COMPLETED
+```
+
+سپس:
+
+```text
+Trip
+  ↓
+complete_intent()
+  ↓
+DriverIntent
+  ↓
+COMPLETED
+```
+
+این ارتباط باید حفظ شود.
+
+---
+
+# 27. End-to-End Scenario #1
+
+## Driver Creates a Trip Opportunity
+
+```text
+Driver Login
+    ↓
+POST /api/intent/create/
+    ↓
+DriverIntent
+    ↓
+PENDING
+    ↓
+Lock Destination
+    ↓
+LOCKED
+    ↓
+Eligibility
+    ↓
+Rating >= 4
+    ↓
+ACTIVE
+    ↓
+Auction Created
+    ↓
+Auction ACTIVE
+```
+
+---
+
+# 28. End-to-End Scenario #2
+
+## Passenger Finds the Trip
+
+```text
+Passenger Login
+    ↓
+POST /api/matching/request/
+    ↓
+PassengerRequest
+    ↓
+PENDING
+    ↓
+Matching
+    ↓
+get_active_auctions()
+    ↓
+Auction
+    ↓
+DriverIntent
+    ↓
+Route Comparison
+    ↓
+Compatibility Score
+    ↓
+MATCHED
+```
+
+---
+
+# 29. End-to-End Scenario #3
+
+## Passenger Rejects
+
+```text
+Passenger
+    ↓
+Reject
+    ↓
+POST /api/auction/reject/
+    ↓
+AuctionOffer
+    ↓
+REJECTED
+```
+
+Auction می‌تواند همچنان:
+
+```text
+ACTIVE
+```
+
+باقی بماند.
+
+---
+
+# 30. End-to-End Scenario #4
+
+## Passenger Accepts
+
+```text
+Passenger
+    ↓
+Accept
+    ↓
+POST /api/auction/accept/
+    ↓
+AuctionOffer
+    ↓
+ACCEPTED
+    ↓
+create_trip_from_accepted_offer()
+    ↓
+Trip
+    ↓
+TripPassenger
+    ↓
+Auction CLOSED
+```
+
+---
+
+# 31. End-to-End Scenario #5
+
+## Driver Starts Trip
+
+```text
+Trip
+   ↓
+PENDING
+   ↓
+POST /api/trip/start/
+   ↓
+ONGOING
+```
+
+---
+
+# 32. End-to-End Scenario #6
+
+## Driver Completes Trip
+
+```text
+Trip
+   ↓
+ONGOING
+   ↓
+POST /api/trip/complete/
+   ↓
+Trip COMPLETED
+   ↓
+Intent COMPLETED
+```
+
+---
+
+# 33. Complete System Scenario
+
+سناریوی کامل:
+
+```text
+                    DRIVER
+                       │
+                       ▼
+                 Create Intent
+                       │
+                       ▼
+                    PENDING
+                       │
+                       ▼
+                 Lock Destination
+                       │
+                       ▼
+                    LOCKED
+                       │
+                       ▼
+                  Eligibility
+                  ├─ Verified
+                  └─ Rating >= 4
+                       │
+                       ▼
+                    ACTIVE
+                       │
+                       ▼
+                    AUCTION
+                       │
+                       │
+                       │
+                       ▼
+                    MATCHING
+                       ▲
+                       │
+                Passenger Request
+                       │
+                       ▼
+                    MATCHED
+                       │
+                ┌──────┴──────┐
+                ▼             ▼
+             REJECT         ACCEPT
+                              │
+                              ▼
+                         AuctionOffer
+                           ACCEPTED
+                              │
+                              ▼
+                             TRIP
+                              │
+                           PENDING
+                              │
+                              ▼
+                           ONGOING
+                              │
+                              ▼
+                          COMPLETED
+                              │
+                              ├────► Intent COMPLETED
+                              ├────► Trust
+                              ├────► Settlement
+                              ├────► Safety
+                              └────► Anomaly
+```
+
+---
+
+# 34. How Apps Communicate
+
+این بخش برای Agent بعدی بسیار مهم است.
+
+## Accounts → Intent
+
+Intent از User مربوط به Driver استفاده می‌کند.
+
+```text
+accounts.User
+      ↓
+DriverIntent.driver
+```
+
+Eligibility نیز از:
+
+```text
+User.is_phone_verified
+DriverProfile.rating
+```
+
+استفاده می‌کند.
+
+---
+
+## Intent → Auction
+
+وقتی Intent فعال می‌شود:
+
+```text
+intent.services.activate_intent()
+      ↓
+auction.services.create_auction()
+```
+
+رابطه:
+
+```text
+DriverIntent 1 ─── 1 Auction
+```
+
+---
+
+## Auction → Matching
+
+Matching Auction جدید نمی‌سازد.
+
+فقط:
+
+```text
+matching
+   ↓
+get_active_auctions()
+```
+
+را صدا می‌زند.
+
+سپس:
+
+```text
+Auction
+   ↓
+DriverIntent
+   ↓
+Route
+```
+
+را برای Matching استفاده می‌کند.
+
+---
+
+## Matching → Auction
+
+Matching Match را پیدا می‌کند.
+
+اما Accept / Reject را انجام نمی‌دهد.
+
+```text
+Matching
+   ↓
+matched Auction
+   ↓
+Passenger
+   ↓
+Auction API
+   ↓
+Auction Service
+```
+
+---
+
+## Auction → Trip
+
+بعد از Accept:
+
+```text
+accept_auction()
+      ↓
+AuctionOffer ACCEPTED
+      ↓
+create_trip_from_accepted_offer()
+      ↓
+Trip
+```
+
+---
+
+## Trip → Intent
+
+بعد از Complete:
+
+```text
+complete_trip()
+      ↓
+complete_intent()
+      ↓
+Intent COMPLETED
+```
+
+---
+
+## Trip → Future Systems
+
+بعد از تکمیل Trip، داده‌های Trip در آینده وارد:
+
+```text
+Trust
+Settlement
+Anomaly
+```
+
+می‌شوند.
+
+---
+
+# 35. Dependency Flow
+
+Dependency اصلی فعلی:
+
+```text
+                    accounts
+                       │
+          ┌────────────┴────────────┐
+          ▼                         ▼
+       intent                    matching
+          │                         │
+          ▼                         │
+       auction ◄────────────────────┘
+          │
+          ▼
+         trip
+          │
+     ┌────┼───────────┐
+     ▼    ▼           ▼
+   trust safety   settlement
+     │      │          │
+     └──────┴──────────┘
+              │
+              ▼
+           anomaly
+```
+
+این دیاگرام Conceptual است؛ import dependency واقعی هر فایل باید قبل از تغییر بررسی شود.
+
+---
+
+# 36. Policy
+
+وضعیت:
+
+```text
+🟡 Initial Infrastructure
+```
+
+Business Ruleهای فعلی هنوز بخشی Hardcode هستند:
+
+```text
+MIN_TRIP_DISTANCE_METERS = 500
+MIN_DRIVER_RATING = 4.00
+MAX_DISCOUNT_PERCENT = 30
+DEFAULT_AUCTION_DURATION_MINUTES = 10
+DEFAULT_DAILY_QUOTA = 3
+```
 
 هدف:
 
 ```text
-Accepted Auction
+Hardcoded Rules
       ↓
-Trip
+Policy Database
       ↓
-Driver + Passenger
-      ↓
-Trip Started
-      ↓
-Trip In Progress
-      ↓
-Trip Completed
+Dynamic Business Rules
 ```
 
-Trip باید به موجودیت‌های مرتبط مثل:
+Models / concepts:
 
 ```text
-Driver
-Passenger
-DriverIntent
-Auction
+TimeWindow
+RegionRule
+DiscountCap
 ```
-
-متصل شود.
-
-پس از Complete شدن Trip:
-
-```text
-Trip
- ↓
-complete_intent()
-```
-
-نیز باید انجام شود.
 
 ---
 
-# `safety` ⏳
+# 37. Safety
 
-بعد از ساخت Trip:
+وضعیت:
+
+```text
+⏳ NEXT PHASE
+```
+
+هدف:
+
+```text
+Trip
+  ↓
+Safety
+```
+
+قابلیت‌های آینده:
 
 ```text
 Live Location
+Trip Tracking
 SOS
 Safety Alerts
-Trip Tracking
+Emergency Events
 ```
-
-در این App قرار می‌گیرند.
 
 ---
 
-# `trust` ⏳
+# 38. Trust
+
+وضعیت:
+
+```text
+⏳
+```
 
 مسئول:
 
@@ -758,80 +1446,80 @@ Passenger Rating
 Trust Score
 ```
 
-Rating فعلی Driver در:
-
-```text
-DriverProfile.rating
-```
-
-ذخیره می‌شود.
-
-اما منطق محاسبه و Update آن باید در `trust` پیاده‌سازی شود.
-
----
-
-# `settlement` ⏳
-
-بعد از Trip:
+Flow آینده:
 
 ```text
 Trip Completed
       ↓
-Fare / Discount Calculation
+Passenger rates Driver
+      ↓
+Trust
+      ↓
+DriverProfile.rating
+```
+
+---
+
+# 39. Settlement
+
+وضعیت:
+
+```text
+⏳
+```
+
+مسئول:
+
+```text
+Fare
+Discount
+Financial Settlement
+```
+
+Flow:
+
+```text
+Trip Completed
+      ↓
+Calculate Fare
+      ↓
+Apply Discount
       ↓
 Settlement
 ```
 
-مدیریت مالی و تسویه در این App قرار خواهد گرفت.
-
 ---
 
-# `anomaly` ⏳
+# 40. Anomaly
 
-برای تشخیص رفتارهای غیرعادی:
+وضعیت:
 
 ```text
-User Behavior
-Trip Behavior
-Auction Behavior
-Matching Behavior
-      ↓
-Anomaly Detection
+⏳
 ```
-
----
-
-# `policy` 🟡
 
 هدف:
 
-خارج کردن Business Rules از Hardcode.
-
-قوانین فعلی که بعداً باید به Policy منتقل شوند:
-
 ```text
-MIN_TRIP_DISTANCE_METERS = 500
-MIN_DRIVER_RATING = 4
-MAX_DISCOUNT_PERCENT = 30
-DEFAULT_AUCTION_DURATION = 10
-DEFAULT_DAILY_QUOTA = 3
+Auction Behavior
+Passenger Behavior
+Driver Behavior
+Trip Behavior
 ```
 
-همچنین:
-
-```text
-TimeWindow
-RegionRule
-DiscountCap
-```
-
-در این App قرار می‌گیرند.
+برای تشخیص رفتار غیرعادی.
 
 ---
 
-# `realtime` ⏳
+# 41. Realtime
 
-زیرساخت:
+وضعیت:
+
+```text
+⏳
+```
+
+Infrastructure:
 
 ```text
 Django Channels
@@ -839,22 +1527,26 @@ Redis
 WebSocket
 ```
 
-برای قابلیت‌هایی مثل:
+استفاده آینده:
 
 ```text
-Live Trip Location
+Live Location
 Trip Status
-Safety Events
 Auction Updates
+Safety Events
 ```
-
-استفاده خواهد شد.
 
 ---
 
-# Celery ⏳
+# 42. Celery
 
-برای کارهای Background مثل:
+وضعیت:
+
+```text
+⏳
+```
+
+کارهای Background:
 
 ```text
 Auction Expiration
@@ -864,253 +1556,383 @@ Anomaly Detection
 Async Processing
 ```
 
-استفاده خواهد شد.
-
 ---
 
-# Admin
+# 43. Frontend
 
-مدل‌های مهم فعلی:
+وضعیت:
 
 ```text
-User
-DriverProfile
-PassengerProfile
-DriverApplication
-Auction
-AuctionOffer
-DailyQuota
-PassengerRequest
-DriverIntent
-LockedDestination
+⏳
 ```
+
+Stack:
+
+```text
+React
+Vite
+Axios
+React Router
+```
+
+ساختار فعلی:
+
+```text
+src/
+├── components/
+│   ├── common/
+│   ├── auth/
+│   ├── map/
+│   ├── auction/
+│   ├── trip/
+│   └── safety/
+├── pages/
+│   ├── auth/
+│   ├── driver/
+│   └── passenger/
+├── services/
+│   ├── api/
+│   └── auth/
+├── hooks/
+└── utils/
+```
+
+Frontend integration بعد از تثبیت Backend ادامه پیدا می‌کند.
 
 ---
 
-# Testing Status
+# 44. Testing Status
 
-تا این مرحله APIهای اصلی:
+تا این مرحله:
 
 ```text
 Intent
 Auction
 Matching
+Trip
 ```
 
-به‌صورت دستی تست شده‌اند و Flow فعلی سالم بوده است.
+تست شده‌اند.
 
-تست قبلی Service مربوط به Intent:
+Intent:
 
 ```text
 10 tests
 10 passed
 ```
 
----
+Trip نیز Service Flow آن تست شده است.
 
-# آخرین تغییرات انجام‌شده
-
-## Driver Rating
-
-به `DriverProfile` اضافه شده:
-
-```python
-rating = models.DecimalField(
-    max_digits=3,
-    decimal_places=2,
-    default=0.00,
-)
-```
-
-محدوده منطقی:
+Auction → Trip نیز تست شده:
 
 ```text
-0.00 → 5.00
-```
-
-در:
-
-```text
-apps/intent/services.py
-```
-
-قانون زیر به Eligibility اضافه شده:
-
-```python
-MIN_DRIVER_RATING = 4.00
-```
-
-و:
-
-```python
-if intent.driver.driver_profile.rating < MIN_DRIVER_RATING:
-    raise EligibilityError(
-        "امتیاز راننده برای ثبت این نوع سفر کافی نیست. "
-        "حداقل امتیاز موردنیاز 4 از 5 است."
-    )
-```
-
-بنابراین:
-
-```text
-3.99 → رد
-4.00 → قبول
-4.50 → قبول
-5.00 → قبول
+Accepted AuctionOffer
+        ↓
+Trip created
+        ↓
+TripPassenger created
+        ↓
+Auction CLOSED
 ```
 
 ---
 
-# وضعیت نهایی فعلی
+# 45. Known Technical Debt
 
-```text
-[x] Project Skeleton
-[x] accounts
-[x] Driver Rating field
-[x] Driver Rating Eligibility
-[x] intent
-[x] auction
-[x] matching
-[ ] trip
-[ ] realtime
-[ ] Celery
-[ ] safety
-[ ] trust
-[ ] settlement
-[ ] anomaly
-[ ] policy completion
-[ ] frontend integration
-```
+## 45.1 Auction closes after first Accept
 
----
-
-# 🔴 NEXT STEP
-
-مرحله بعدی پروژه:
-
-```text
-TRIP
-```
-
-هدف:
-
-```text
-Auction Accepted
-      ↓
-Create Trip
-      ↓
-Driver + Passenger
-      ↓
-Trip Lifecycle
-      ↓
-Trip Completed
-      ↓
-Intent Completed
-```
-
-قبل از شروع Trip باید:
+فعلاً:
 
 ```text
 Auction
    ↓
-Passenger Accept
+first Passenger Accept
    ↓
-Accepted AuctionOffer
-   ↓
+Auction CLOSED
+```
+
+در حالی که Trip قابلیت چند Passenger دارد.
+
+فعلاً تغییر داده نشود.
+
+---
+
+## 45.2 PassengerRequest ↔ AuctionOffer
+
+در حال حاضر AuctionOffer مستقیماً PassengerRequest را reference نمی‌کند.
+
+قبل از تغییر Model باید Flow کامل بررسی شود.
+
+---
+
+## 45.3 Matching Distance
+
+Distance calculation فعلی MVP است.
+
+در آینده می‌توان GIS calculation دقیق‌تری برای فاصله Point از Route/Segment اضافه کرد.
+
+فعلاً بدون نیاز واقعی تغییر نکند.
+
+---
+
+# 46. Intent Cancellation
+
+Complete و Cancel دو مفهوم جدا هستند.
+
+```text
+Complete
+=
+Trip successfully finished
+```
+
+اما:
+
+```text
+Cancel
+=
+Driver stops the Intent before completion
+```
+
+Endpoint موردنظر:
+
+```text
+POST /api/intent/cancel/
+```
+
+اگر `CANCELLED` هنوز در Model وجود نداشته باشد، باید قبل از استفاده Migration ساخته شود.
+
+اگر Intent فعال باشد:
+
+```text
+ACTIVE Intent
+      ↓
+Cancel
+      ↓
+Auction نیز باید به‌درستی بسته/Expire شود
+```
+
+قبل از پیاده‌سازی نهایی این بخش:
+
+```text
+apps/intent/services.py
+apps/auction/services.py
+```
+
+باید با هم بررسی شوند.
+
+---
+
+# 47. What The Next Agent Must Do
+
+**پروژه را از اول نساز.**
+
+ابتدا این README را بخوان.
+
+سپس فقط فایل‌های مربوط به مرحله بعد را بررسی کن.
+
+مرحله بعد:
+
+```text
+SAFETY
+```
+
+قبل از شروع Safety:
+
+```text
+apps/trip/models.py
+apps/trip/services.py
+apps/trip/views.py
+apps/trip/urls.py
+apps/trip/tests/
+```
+
+را بررسی کن تا دقیقاً مشخص باشد Safety به کدام Trip state و eventها متصل خواهد شد.
+
+سپس:
+
+```text
+apps/safety/
+```
+
+را طراحی و پیاده‌سازی کن.
+
+---
+
+# 48. Recommended Development Roadmap
+
+```text
+[x] Project Skeleton
+[x] accounts
+[x] Driver Rating
+[x] Intent
+[x] Auction
+[x] Matching
+[x] Trip
+
+[ ] Safety
+[ ] Trust
+[ ] Settlement
+[ ] Anomaly
+[ ] Policy Completion
+[ ] Realtime
+[ ] Celery
+[ ] Frontend Integration
+[ ] Full End-to-End Testing
+[ ] Production Hardening
+```
+
+ترتیب پیشنهادی:
+
+```text
 Trip
+  ↓
+Safety
+  ↓
+Trust
+  ↓
+Settlement
+  ↓
+Anomaly
+  ↓
+Policy
+  ↓
+Realtime
+  ↓
+Celery
+  ↓
+Frontend
+  ↓
+Full E2E
 ```
 
-را به‌صورت دقیق طراحی و پیاده‌سازی کنیم.
-
 ---
 
-# قوانین مهم برای AI Agent بعدی
-
-1. ساختار Appها را تغییر نده.
-2. نام Appها را تغییر نده.
-3. `core` و `realtime` زیرساخت هستند و Domain App نیستند.
-4. Business Logic در Service Layer قرار بگیرد.
-5. View نباید Business Logic اصلی داشته باشد.
-6. Passenger قیمت پیشنهاد نمی‌دهد.
-7. Driver تخفیف را تعیین می‌کند.
-8. Passenger فقط Accept / Reject می‌کند.
-9. Matching فقط Match پیدا می‌کند.
-10. Accept / Reject مربوط به Auction Service است.
-11. `get_active_auctions()` یک Service داخلی است و برای Matching لازم است.
-12. Endpoint عمومی `GET /api/auction/active/` در Flow اصلی لازم نیست.
-13. Driver با Rating کمتر از `4.00` نباید بتواند این نوع Intent را فعال کند.
-14. Rating در آینده توسط `trust` محاسبه و به‌روزرسانی می‌شود.
-15. قوانین Hardcode فعلی در آینده باید به `policy` منتقل شوند.
-16. قبل از تغییر معماری، ابتدا کد فعلی و این README بررسی شود.
-17. تغییرات بزرگ مرحله‌به‌مرحله انجام شوند و بعد از هر مرحله تست شوند.
-
----
-
-# Product Flow نهایی مورد انتظار
+# 49. Exact Next Step
 
 ```text
-                    ┌─────────────┐
-                    │   ACCOUNTS  │
-                    └──────┬──────┘
-                           │
-             ┌─────────────┴─────────────┐
-             ↓                           ↓
-          DRIVER                      PASSENGER
-             │                           │
-             ↓                           ↓
-          INTENT                  PASSENGER REQUEST
-             │                           │
-             ↓                           │
-       ROUTE LOCK                       │
-             │                           │
-             ↓                           │
-        ELIGIBILITY                      │
-        ├─ Verified                      │
-        └─ Rating >= 4                   │
-             │                           │
-             ↓                           │
-          AUCTION ←──────────────── MATCHING
+CURRENT POSITION
+──────────────────────────────
+
+Accounts
+    ↓
+Intent
+    ↓
+Auction
+    ↓
+Matching
+    ↓
+Trip
+    ↓
+👉 Safety
+```
+
+**قدم بعدی: ساخت Safety Layer روی Trip موجود.**
+
+Safety باید بر اساس Trip فعلی طراحی شود، نه اینکه Trip دوباره بازنویسی شود.
+
+---
+
+# 50. Handoff Rules for Future AI Agents
+
+اگر Context قبلی در دسترس نبود، این فایل باید کافی باشد تا Agent بداند:
+
+```text
+HAMSUO چیست
+Appها چه هستند
+Flow اصلی چیست
+هر Service چه مسئولیتی دارد
+Appها چگونه با هم ارتباط دارند
+Trip چگونه ساخته می‌شود
+Accept چگونه به Trip تبدیل می‌شود
+Trip چگونه Intent را Complete می‌کند
+چه چیزهایی پیاده شده
+چه چیزهایی باقی مانده
+قدم بعدی چیست
+چه چیزهایی نباید تغییر کنند
+```
+
+Agent بعدی:
+
+```text
+DO:
+- Read this README
+- Inspect relevant existing files
+- Preserve architecture
+- Make incremental changes
+- Test changes
+- Update README
+
+DO NOT:
+- Restart implementation
+- Recreate existing models
+- Rename apps
+- Move business logic randomly
+- Add IDs to URL paths
+- Redesign working flows without request
+- Ask user to resend the entire project
+```
+
+اگر اطلاعات یک فایل برای انجام یک Task لازم بود، فقط همان فایل یا فایل‌های ضروری درخواست شوند.
+
+---
+
+# 51. Final Product Flow
+
+```text
+                         ACCOUNTS
+                            │
+             ┌──────────────┴──────────────┐
+             ▼                             ▼
+          DRIVER                        PASSENGER
+             │                             │
+             ▼                             ▼
+          INTENT                    PASSENGER REQUEST
+             │                             │
+             ▼                             ▼
+       ROUTE LOCK                    MATCHING
+             │                             │
+             ▼                             │
+        ELIGIBILITY                       │
+        ├─ Verified                       │
+        └─ Rating >= 4                    │
+             │                             │
+             ▼                             │
+          AUCTION ◄────────────────────────┘
              │
-             ↓
-       Passenger sees
-       suitable trip
-             │
-        ┌────┴────┐
-        ↓         ↓
-      ACCEPT     REJECT
-        │
-        ↓
-       TRIP
-        │
-   ┌────┼─────┐
-   ↓    ↓     ↓
-SAFETY TRUST SETTLEMENT
-        │
-        ↓
-      COMPLETE
-        │
-        ↓
-     ANOMALY
+             ▼
+      Passenger Decision
+         │          │
+         ▼          ▼
+       ACCEPT      REJECT
+         │
+         ▼
+    AuctionOffer
+     ACCEPTED
+         │
+         ▼
+        TRIP
+         │
+      ┌──┴──┐
+      ▼     ▼
+   SAFETY  Trip Lifecycle
+            │
+            ▼
+         COMPLETED
+            │
+      ┌─────┼─────────┐
+      ▼     ▼         ▼
+    TRUST SETTLEMENT ANOMALY
+            │
+            ▼
+       INTENT COMPLETE
 ```
 
 ---
 
-# Current Development Position
+# 52. One-Line Project State
 
 ```text
-                    YOU ARE HERE
-                         ↓
-Accounts → Intent → Auction → Matching → [TRIP]
-                                           ↑
-                                      NEXT PHASE
+HAMSUO currently has the complete core flow from Driver Intent → Auction → Matching → Passenger Accept/Reject → Trip, and the next development phase is Safety.
 ```
 
-````
-
-برای Push هم همین commit مناسب است:
-
-```bash
-git add .
-git commit -m "feat: add driver rating eligibility rule"
-git push
-````
+---

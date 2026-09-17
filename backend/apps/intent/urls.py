@@ -1,11 +1,10 @@
-# intent/urls.py
-
 from django.urls import path
 
 from .views import (
     DriverIntentCreateView,
     MyActiveIntentView,
     DriverIntentCompleteView,
+    DriverIntentCancelView,
     AdminDriverIntentListView,
 )
 
@@ -16,4 +15,5 @@ urlpatterns = [
     path("me/", MyActiveIntentView.as_view(), name="intent-me"),
     path("complete/", DriverIntentCompleteView.as_view(), name="intent-complete"),
     path("admin/list/", AdminDriverIntentListView.as_view(), name="intent-admin-list"),
+    path("cancel/", DriverIntentCancelView.as_view(), name="intent-cancel"),
 ]

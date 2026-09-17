@@ -218,6 +218,46 @@ class DriverIntentCompleteView(APIView):
         )
 
 
+class DriverIntentCancelView(APIView):
+    """
+    لغو Intent فعلی توسط راننده.
+
+    POST /api/intent/cancel/
+
+    نیازی به ارسال intent_id نیست.
+    Intent از روی کاربر لاگین‌شده پیدا می‌شود.
+    """
+
+    permission_classes = [IsAuthenticated, IsDriver]
+
+    def post(self, request):
+        # پیدا کردن Intent در جریان متعلق به همین راننده.
+        intent = services.get_active_intent_for_driver(
+            request.user
+        )
+
+        if intent is None:
+            return Response(
+                {"detail": "Intent فعالی برای لغو کردن یافت نشد."},
+                status=http_status.HTTP_404_NOT_FOUND,
+            )
+
+        try:
+            # اجرای Business Logic در Service.
+            intent = services.cancel_intent(intent)
+
+        except BusinessLogicError as exc:
+            raise exc
+
+        # برگرداندن Intent لغوشده به Frontend.
+        serializer = DriverIntentSerializer(intent)
+
+        return Response(
+            serializer.data,
+            status=http_status.HTTP_200_OK,
+        )
+
+
 class AdminDriverIntentListView(APIView):
     """
     لیست تمام DriverIntentهای سیستم — فقط برای Admin.

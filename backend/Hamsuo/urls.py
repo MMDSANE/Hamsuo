@@ -25,4 +25,5 @@ urlpatterns = [
     path("api/intent/", include("apps.intent.urls")),
     path("api/matching/", include("apps.matching.urls")),
     path("api/auction/", include("apps.auction.urls")),
+    path("api/trip/", include("apps.trip.urls")),
 ]

@@ -35,7 +35,6 @@ from apps.intent.models import DriverIntent
 
 from .models import Auction, AuctionOffer, DailyQuota
 
-
 # ---------------------------------------------------------------------------
 # ثابت‌های موقت Auction
 # ---------------------------------------------------------------------------
@@ -83,7 +82,6 @@ def check_and_consume_daily_quota(driver) -> DailyQuota:
         )
 
         if quota is None:
-
             # ساخت سهمیه در صورت نبود رکورد امروز.
             quota = _get_or_create_daily_quota(driver)
 
@@ -115,9 +113,9 @@ def check_and_consume_daily_quota(driver) -> DailyQuota:
 
 @transaction.atomic
 def create_auction(
-    driver_intent: DriverIntent,
-    discount_percent,
-    duration_minutes=None,
+        driver_intent: DriverIntent,
+        discount_percent,
+        duration_minutes=None,
 ) -> Auction:
     """
     ساخت Auction توسط Driver.
@@ -163,8 +161,8 @@ def create_auction(
 
     # اگر مدت مشخص نشده باشد، مقدار پیش‌فرض استفاده می‌شود.
     duration = (
-        duration_minutes
-        or DEFAULT_AUCTION_DURATION_MINUTES
+            duration_minutes
+            or DEFAULT_AUCTION_DURATION_MINUTES
     )
 
     now = timezone.now()
@@ -236,9 +234,9 @@ def expire_due_auctions() -> int:
 
 @transaction.atomic
 def accept_auction(
-    auction: Auction,
-    passenger,
-    compatibility_score=None,
+        auction: Auction,
+        passenger,
+        compatibility_score=None,
 ) -> AuctionOffer:
     """
     قبول کردن یک Auction توسط Passenger.
@@ -286,6 +284,11 @@ def accept_auction(
         status=AuctionOffer.Status.ACCEPTED,
     )
 
+    # بعد از قبول Passenger، Trip واقعی ساخته می‌شود.
+    from apps.trip.services import create_trip_from_accepted_offer
+
+    create_trip_from_accepted_offer(offer)
+
     # چون Passenger پیشنهاد را قبول کرده، Auction بسته می‌شود.
     auction.status = Auction.Status.CLOSED
 
@@ -300,9 +303,9 @@ def accept_auction(
 
 
 def reject_auction(
-    auction: Auction,
-    passenger,
-    compatibility_score=None,
+        auction: Auction,
+        passenger,
+        compatibility_score=None,
 ) -> AuctionOffer:
     """
     رد کردن یک Auction توسط Passenger.

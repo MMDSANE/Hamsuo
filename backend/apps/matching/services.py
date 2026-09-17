@@ -34,7 +34,6 @@ Matching فقط بهترین Auction را برای PassengerRequest پیدا م�
 در Auction Service انجام می‌شود.
 """
 
-
 from core.exceptions import (
     BusinessLogicError,
     InvalidStateTransitionError,
@@ -46,7 +45,6 @@ from apps.accounts.models import User
 from apps.auction.services import get_active_auctions
 
 from .models import PassengerRequest
-
 
 # ---------------------------------------------------------------------------
 # ثابت‌های موقت Matching
@@ -65,9 +63,9 @@ MIN_ACCEPTABLE_SCORE = 0.5
 
 
 def _distance_point_to_segment_meters(
-    point,
-    seg_start,
-    seg_end,
+        point,
+        seg_start,
+        seg_end,
 ):
     """
     محاسبه تقریبی فاصله یک نقطه از مسیر Driver.
@@ -100,8 +98,8 @@ def _distance_point_to_segment_meters(
 
 
 def route_overlap(
-    passenger_request: PassengerRequest,
-    driver_intent,
+        passenger_request: PassengerRequest,
+        driver_intent,
 ) -> bool:
     """
     بررسی می‌کند آیا مسیر Passenger با مسیر Driver سازگار است یا خیر.
@@ -127,14 +125,14 @@ def route_overlap(
 
     # هر دو شرط باید برقرار باشند.
     return (
-        origin_distance <= MAX_ORIGIN_DISTANCE_METERS
-        and destination_distance <= MAX_DESTINATION_DISTANCE_METERS
+            origin_distance <= MAX_ORIGIN_DISTANCE_METERS
+            and destination_distance <= MAX_DESTINATION_DISTANCE_METERS
     )
 
 
 def compatibility_score(
-    passenger_request: PassengerRequest,
-    driver_intent,
+        passenger_request: PassengerRequest,
+        driver_intent,
 ) -> float:
     """
     محاسبه امتیاز سازگاری مسیر Passenger و Driver.
@@ -164,8 +162,8 @@ def compatibility_score(
     origin_score = max(
         0.0,
         1 - (
-            origin_distance
-            / MAX_ORIGIN_DISTANCE_METERS
+                origin_distance
+                / MAX_ORIGIN_DISTANCE_METERS
         ),
     )
 
@@ -173,15 +171,15 @@ def compatibility_score(
     destination_score = max(
         0.0,
         1 - (
-            destination_distance
-            / MAX_DESTINATION_DISTANCE_METERS
+                destination_distance
+                / MAX_DESTINATION_DISTANCE_METERS
         ),
     )
 
     # مقصد اهمیت بیشتری دارد.
     final_score = (
-        origin_score * 0.4
-        + destination_score * 0.6
+            origin_score * 0.4
+            + destination_score * 0.6
     )
 
     # نگه داشتن سه رقم اعشار
@@ -192,14 +190,19 @@ def compatibility_score(
 
 
 def create_passenger_request(
-    passenger,
-    origin_point,
-    destination_point,
+        passenger,
+        origin_point,
+        destination_point,
 ) -> PassengerRequest:
     """
     ایجاد PassengerRequest جدید.
 
-    این تابع فقط درخواست Passenger را ایجاد می‌کند.
+    هر Passenger در هر لحظه فقط می‌تواند یک Request
+    در جریان داشته باشد.
+
+    وضعیت‌های PENDING / MATCHED / ACCEPTED
+    به معنی وجود یک Request فعال هستند.
+
     Matching در find_best_match() انجام می‌شود.
     """
 
@@ -209,7 +212,24 @@ def create_passenger_request(
             "فقط کاربران با نقش passenger می‌توانند درخواست ثبت کنند."
         )
 
-    # ایجاد درخواست در وضعیت PENDING
+    # بررسی می‌کنیم Passenger از قبل Request در جریان دارد یا نه.
+    has_active_request = PassengerRequest.objects.filter(
+        passenger=passenger,
+        status__in=[
+            PassengerRequest.Status.PENDING,
+            PassengerRequest.Status.MATCHED,
+            PassengerRequest.Status.ACCEPTED,
+        ],
+    ).exists()
+
+    # جلوگیری از ایجاد چند Request همزمان.
+    if has_active_request:
+        raise BusinessLogicError(
+            "شما در حال حاضر یک درخواست فعال دارید. "
+            "لطفاً تا تعیین وضغیت درخواست فعلی صبر کنید."
+        )
+
+    # ایجاد Request جدید در وضعیت PENDING.
     return PassengerRequest.objects.create(
         passenger=passenger,
         origin_point=origin_point,
@@ -219,7 +239,7 @@ def create_passenger_request(
 
 
 def find_best_match(
-    passenger_request: PassengerRequest,
+        passenger_request: PassengerRequest,
 ) -> PassengerRequest:
     """
     پیدا کردن بهترین Auction فعال برای PassengerRequest.
@@ -268,8 +288,8 @@ def find_best_match(
 
         # مرحله اول: بررسی هم‌پوشانی مسیر
         if not route_overlap(
-            passenger_request,
-            intent,
+                passenger_request,
+                intent,
         ):
             continue
 
@@ -286,8 +306,8 @@ def find_best_match(
 
     # اگر Auction مناسب پیدا شد
     if (
-        best_auction is not None
-        and best_score >= MIN_ACCEPTABLE_SCORE
+            best_auction is not None
+            and best_score >= MIN_ACCEPTABLE_SCORE
     ):
         # ثبت بهترین Auction روی PassengerRequest
         passenger_request.matched_auction = best_auction
@@ -325,7 +345,7 @@ def find_best_match(
 
 
 def cancel_request(
-    passenger_request: PassengerRequest,
+        passenger_request: PassengerRequest,
 ) -> PassengerRequest:
     """
     لغو PassengerRequest توسط Passenger.

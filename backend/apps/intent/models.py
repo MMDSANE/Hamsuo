@@ -15,6 +15,7 @@ class DriverIntent(models.Model):
         LOCKED = "locked", "Locked"
         ACTIVE = "active", "Active"
         COMPLETED = "completed", "Completed"
+        CANCELLED = "cancelled", "Cancelled"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     driver = models.ForeignKey(
@@ -28,7 +29,9 @@ class DriverIntent(models.Model):
     destination_point = gis_models.PointField(geography=True)
 
     status = models.CharField(
-        max_length=10, choices=Status.choices, default=Status.PENDING
+        max_length=10,
+        choices=Status.choices,
+        default=Status.PENDING,
     )
     locked_at = models.DateTimeField(null=True, blank=True)
 
