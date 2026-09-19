@@ -20,6 +20,10 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.auction.services import create_auction
+from apps.policy.services import (
+    get_min_driver_rating,
+    get_min_trip_distance_meters,
+)
 from core.exceptions import (
     EligibilityError,
     InvalidStateTransitionError,
@@ -28,16 +32,12 @@ from core.utils import haversine_meters
 from .models import DriverIntent, LockedDestination
 
 # ---------------------------------------------------------------------------
-# ثابت‌های مربوط به قوانین Eligibility
+# قوانین Eligibility
 # ---------------------------------------------------------------------------
-# فعلاً این مقدار Hardcode شده است.
-# بعداً با تکمیل اپ policy باید از Policy خوانده شود.
+# حداقل امتیاز راننده و حداقل فاصله مسیر از اپ policy خوانده می‌شوند:
+#   get_min_driver_rating()
+#   get_min_trip_distance_meters()
 # ---------------------------------------------------------------------------
-MIN_TRIP_DISTANCE_METERS = 500
-
-# حداقل امتیاز موردنیاز راننده برای ثبت این نوع سفر.
-# امتیاز راننده از 0 تا 5 است.
-MIN_DRIVER_RATING = 4.00
 
 
 def _get_active_statuses():
@@ -68,10 +68,10 @@ def create_driver_intent(driver, origin_point, destination_point):
         )
 
     # راننده باید حداقل امتیاز موردنیاز را داشته باشد.
-    if driver.driver_profile.rating < MIN_DRIVER_RATING:
+    if driver.driver_profile.rating < get_min_driver_rating():
         raise EligibilityError(
             "امتیاز راننده برای ثبت این نوع سفر کافی نیست. "
-            "حداقل امتیاز موردنیاز 4 از 5 است."
+            f"حداقل امتیاز موردنیاز {get_min_driver_rating().normalize():f} از 5 است."
         )
 
     # شماره تلفن راننده نیز باید تأیید شده باشد.
@@ -87,7 +87,7 @@ def create_driver_intent(driver, origin_point, destination_point):
     )
 
     # جلوگیری از ثبت مسیرهای بسیار کوتاه.
-    if distance_meters < MIN_TRIP_DISTANCE_METERS:
+    if distance_meters < get_min_trip_distance_meters():
         raise EligibilityError(
             "فاصله مبدأ تا مقصد بسیار کم است و قابل ثبت به‌عنوان Intent نیست."
         )
@@ -183,10 +183,10 @@ def check_eligibility(intent: DriverIntent) -> bool:
         )
 
     # راننده باید حداقل امتیاز 4 از 5 داشته باشد.
-    if intent.driver.driver_profile.rating < MIN_DRIVER_RATING:
+    if intent.driver.driver_profile.rating < get_min_driver_rating():
         raise EligibilityError(
             "امتیاز راننده برای ثبت این نوع سفر کافی نیست. "
-            "حداقل امتیاز موردنیاز 4 از 5 است."
+            f"حداقل امتیاز موردنیاز {get_min_driver_rating().normalize():f} از 5 است."
         )
 
     # در صورت عبور از تمام بررسی‌ها، Intent واجد شرایط است.

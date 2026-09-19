@@ -43,23 +43,16 @@ from core.utils import haversine_meters
 
 from apps.accounts.models import User
 from apps.auction.services import get_active_auctions
+from apps.policy.services import get_matching_params
 
 from .models import PassengerRequest
 
 # ---------------------------------------------------------------------------
-# ثابت‌های موقت Matching
-#
-# این مقادیر در فاز Policy باید از Database / Policy Layer خوانده شوند.
+# پارامترهای Matching
 # ---------------------------------------------------------------------------
-
-# حداکثر فاصله مبدأ Passenger از مسیر Driver
-MAX_ORIGIN_DISTANCE_METERS = 5000
-
-# حداکثر فاصله مقصد Passenger از مقصد Driver
-MAX_DESTINATION_DISTANCE_METERS = 5000
-
-# حداقل امتیاز قابل قبول برای Match
-MIN_ACCEPTABLE_SCORE = 0.5
+# آستانه‌های فاصله، حداقل امتیاز و وزن‌ها از اپ policy خوانده می‌شوند
+# (get_matching_params) و یک‌بار برای هر درخواست در find_best_match گرفته می‌شوند.
+# ---------------------------------------------------------------------------
 
 
 def _distance_point_to_segment_meters(
@@ -100,6 +93,7 @@ def _distance_point_to_segment_meters(
 def route_overlap(
         passenger_request: PassengerRequest,
         driver_intent,
+        params=None,
 ) -> bool:
     """
     بررسی می‌کند آیا مسیر Passenger با مسیر Driver سازگار است یا خیر.
@@ -123,16 +117,19 @@ def route_overlap(
         driver_intent.destination_point,
     )
 
+    params = params or get_matching_params()
+
     # هر دو شرط باید برقرار باشند.
     return (
-            origin_distance <= MAX_ORIGIN_DISTANCE_METERS
-            and destination_distance <= MAX_DESTINATION_DISTANCE_METERS
+            origin_distance <= params.max_origin_distance_meters
+            and destination_distance <= params.max_destination_distance_meters
     )
 
 
 def compatibility_score(
         passenger_request: PassengerRequest,
         driver_intent,
+        params=None,
 ) -> float:
     """
     محاسبه امتیاز سازگاری مسیر Passenger و Driver.
@@ -158,12 +155,14 @@ def compatibility_score(
         driver_intent.destination_point,
     )
 
+    params = params or get_matching_params()
+
     # تبدیل فاصله Origin به امتیاز
     origin_score = max(
         0.0,
         1 - (
                 origin_distance
-                / MAX_ORIGIN_DISTANCE_METERS
+                / params.max_origin_distance_meters
         ),
     )
 
@@ -172,14 +171,14 @@ def compatibility_score(
         0.0,
         1 - (
                 destination_distance
-                / MAX_DESTINATION_DISTANCE_METERS
+                / params.max_destination_distance_meters
         ),
     )
 
     # مقصد اهمیت بیشتری دارد.
     final_score = (
-            origin_score * 0.4
-            + destination_score * 0.6
+            origin_score * params.origin_weight
+            + destination_score * params.destination_weight
     )
 
     # نگه داشتن سه رقم اعشار
@@ -274,6 +273,9 @@ def find_best_match(
     # دریافت Auctionهای فعال از Auction Service
     active_auctions = get_active_auctions()
 
+    # پارامترهای Matching یک‌بار از Policy خوانده می‌شوند.
+    params = get_matching_params()
+
     # در ابتدا هیچ Auctionای انتخاب نشده است.
     best_auction = None
 
@@ -290,6 +292,7 @@ def find_best_match(
         if not route_overlap(
                 passenger_request,
                 intent,
+                params,
         ):
             continue
 
@@ -297,6 +300,7 @@ def find_best_match(
         score = compatibility_score(
             passenger_request,
             intent,
+            params,
         )
 
         # مرحله سوم: انتخاب بهترین Auction
@@ -307,7 +311,7 @@ def find_best_match(
     # اگر Auction مناسب پیدا شد
     if (
             best_auction is not None
-            and best_score >= MIN_ACCEPTABLE_SCORE
+            and best_score >= params.min_acceptable_score
     ):
         # ثبت بهترین Auction روی PassengerRequest
         passenger_request.matched_auction = best_auction

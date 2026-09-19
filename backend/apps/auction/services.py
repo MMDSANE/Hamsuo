@@ -32,16 +32,22 @@ from django.utils import timezone
 
 from core.exceptions import EligibilityError, InvalidStateTransitionError
 from apps.intent.models import DriverIntent
+from apps.policy.services import (
+    check_auction_allowed,
+    get_daily_auction_quota,
+    get_default_auction_duration_minutes,
+)
 
 from .models import Auction, AuctionOffer, DailyQuota
 
 # ---------------------------------------------------------------------------
-# ثابت‌های موقت Auction
+# قوانین Auction
 # ---------------------------------------------------------------------------
-
-MAX_DISCOUNT_PERCENT = 30.00
-DEFAULT_AUCTION_DURATION_MINUTES = 10
-DEFAULT_DAILY_QUOTA = 3
+# سقف تخفیف، مدت Auction و سهمیه روزانه از اپ policy خوانده می‌شوند:
+#   check_auction_allowed()            → سقف تخفیف + ساعت/منطقه
+#   get_default_auction_duration_minutes()
+#   get_daily_auction_quota()
+# ---------------------------------------------------------------------------
 
 
 def _get_or_create_daily_quota(driver) -> DailyQuota:
@@ -55,7 +61,7 @@ def _get_or_create_daily_quota(driver) -> DailyQuota:
         driver=driver,
         date=today,
         defaults={
-            "max_auctions": DEFAULT_DAILY_QUOTA,
+            "max_auctions": get_daily_auction_quota(),
             "used_auctions": 0,
         },
     )
@@ -141,11 +147,15 @@ def create_auction(
             "این Intent قبلاً یک Auction دارد."
         )
 
+    # بررسی Policy: ساعت‌ها و منطقه‌های ممنوع + سقف تخفیف.
+    # قبل از مصرف سهمیه انجام می‌شود تا درخواست ردشده سهمیه مصرف نکند.
+    policy = check_auction_allowed(driver_intent)
+
     # بررسی سقف تخفیف.
-    if discount_percent > MAX_DISCOUNT_PERCENT:
+    if discount_percent > policy.max_discount_percent:
         raise EligibilityError(
             f"تخفیف نمی‌تواند بیشتر از "
-            f"{MAX_DISCOUNT_PERCENT}٪ باشد."
+            f"{policy.max_discount_percent.normalize():f}٪ باشد."
         )
 
     # تخفیف باید مثبت باشد.
@@ -162,7 +172,7 @@ def create_auction(
     # اگر مدت مشخص نشده باشد، مقدار پیش‌فرض استفاده می‌شود.
     duration = (
             duration_minutes
-            or DEFAULT_AUCTION_DURATION_MINUTES
+            or get_default_auction_duration_minutes()
     )
 
     now = timezone.now()
@@ -171,6 +181,8 @@ def create_auction(
     auction = Auction.objects.create(
         driver_intent=driver_intent,
         discount_percent=discount_percent,
+        time_window=policy.time_window,
+        region_rule=policy.region_rule,
         status=Auction.Status.ACTIVE,
         activated_at=now,
         expires_at=now + timedelta(minutes=duration),
