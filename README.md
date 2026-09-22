@@ -2009,12 +2009,12 @@ Trip
     ↓
 Policy (Core Complete)
     ↓
-👉 Policy Admin API
+Policy Admin API
     ↓
-Safety
+👉 Safety
 ```
 
-**قدم بعدی: طراحی و پیاده‌سازی API مدیریتی Policy (بخش ۳۶.۴)، بدون ID در URL و فقط با دسترسی `IsAdmin`.**
+**`با موفقیت پیاده سازی شد` طراحی و پیاده‌سازی API مدیریتی Policy (بخش ۳۶.۴)، بدون ID در URL و فقط با دسترسی `IsAdmin`.**
 
 بعد از آن: **ساخت Safety Layer روی Trip موجود** (بدون بازنویسی Trip).
 
