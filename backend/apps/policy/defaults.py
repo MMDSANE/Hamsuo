@@ -28,6 +28,7 @@ MAX_DESTINATION_DISTANCE_METERS = "max_destination_distance_meters"
 MIN_ACCEPTABLE_SCORE = "min_acceptable_score"
 ORIGIN_SCORE_WEIGHT = "origin_score_weight"
 DESTINATION_SCORE_WEIGHT = "destination_score_weight"
+FARE_PER_KM = "fare_per_km"
 
 # سقف تخفیف سراسری وقتی هیچ DiscountCap فعالی ثبت نشده باشد.
 DEFAULT_MAX_DISCOUNT_PERCENT = Decimal("30.00")
@@ -96,5 +97,10 @@ SETTING_SPECS = {
         label="Matching: destination weight in compatibility score",
         min_value=Decimal("0"),
         max_value=Decimal("1"),
+    ),
+    FARE_PER_KM: SettingSpec(
+        default=Decimal("50000"),
+        label="Settlement: base fare per kilometer (تومان)",
+        min_value=Decimal("0.01"),
     ),
 }

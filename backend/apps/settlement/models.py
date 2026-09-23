@@ -1,4 +1,18 @@
+"""
+Settlement Models
+=================
+
+مسئول محاسبه کرایه، اعمال تخفیف Auction و مدیریت Refund.
+
+مدل‌ها همان‌هایی هستند که کاربر تعریف کرده؛ فقط `clean()` برای
+Validation اضافه شده (طبق الگوی apps/policy).
+"""
+
 import uuid
+from decimal import Decimal
+
+from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 from apps.trip.models import Trip
@@ -17,7 +31,11 @@ class Payment(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     trip = models.ForeignKey(Trip, on_delete=models.PROTECT, related_name="payments")
-    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    amount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
     method = models.CharField(max_length=10, choices=Method.choices)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
 
@@ -27,6 +45,12 @@ class Payment(models.Model):
     class Meta:
         db_table = "settlement_payment"
         indexes = [models.Index(fields=["status"])]
+
+    def clean(self):
+        if self.status == self.Status.PAID and self.paid_at is None:
+            raise ValidationError(
+                {"paid_at": "برای پرداخت PAID باید paid_at ثبت شود."}
+            )
 
     def __str__(self):
         return f"Payment({self.trip_id}) {self.amount} - {self.status}"
@@ -40,7 +64,11 @@ class RefundPolicy(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=100)
-    max_refund_percent = models.DecimalField(max_digits=5, decimal_places=2)
+    max_refund_percent = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0")), MaxValueValidator(Decimal("100"))],
+    )
     valid_hours_after_trip = models.PositiveSmallIntegerField(default=24)
     is_active = models.BooleanField(default=True)
 
@@ -70,8 +98,17 @@ class Settlement(models.Model):
         RefundPolicy, on_delete=models.SET_NULL, related_name="settlements", null=True, blank=True
     )
 
-    amount = models.DecimalField(max_digits=10, decimal_places=2)
-    refund_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    amount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0"))],
+    )
+    refund_amount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=0,
+        validators=[MinValueValidator(Decimal("0"))],
+    )
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -80,6 +117,12 @@ class Settlement(models.Model):
     class Meta:
         db_table = "settlement_settlement"
         indexes = [models.Index(fields=["status"])]
+
+    def clean(self):
+        if self.refund_amount and self.amount and self.refund_amount > self.amount:
+            raise ValidationError(
+                {"refund_amount": "مبلغ Refund نمی‌تواند از مبلغ کل بیشتر باشد."}
+            )
 
     def __str__(self):
         return f"Settlement(Trip {self.trip_id}) - {self.status}"

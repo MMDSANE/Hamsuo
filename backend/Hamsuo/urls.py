@@ -27,4 +27,5 @@ urlpatterns = [
     path("api/auction/", include("apps.auction.urls")),
     path("api/trip/", include("apps.trip.urls")),
     path("api/policy/", include("apps.policy.urls")),
+    path("api/settlement/", include("apps.settlement.urls")),
 ]

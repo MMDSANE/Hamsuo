@@ -85,9 +85,23 @@ class BodyLookupUpdateMixin(PolicyAdminMixin):
 # POST /api/policy/settings/update/   Body: {key, value, is_active?}
 # ---------------------------------------------------------------------------
 
-class PolicySettingListView(PolicyAdminMixin, generics.ListAPIView):
+class PolicySettingListView(PolicyAdminMixin, generics.ListCreateAPIView):
     queryset = PolicySetting.objects.all().order_by("key")
-    serializer_class = PolicySettingSerializer
+
+    def get_serializer_class(self):
+        if self.request.method == "POST":
+            return PolicySettingUpdateSerializer
+        return PolicySettingSerializer
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save()
+
+        return Response(
+            PolicySettingSerializer(instance).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class PolicySettingUpdateView(PolicyAdminMixin, APIView):

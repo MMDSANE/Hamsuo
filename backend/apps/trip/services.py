@@ -32,6 +32,7 @@ from django.utils import timezone
 from django.db.models import Q
 from apps.auction.models import AuctionOffer
 from apps.intent.services import complete_intent
+from apps.settlement.services import create_settlement_for_trip
 from .models import Trip, TripPassenger
 
 
@@ -234,6 +235,13 @@ def complete_trip(trip):
 
         # وضعیت Intent را نیز به COMPLETED منتقل می‌کنیم.
         complete_intent(intent)
+
+        # ساخت Settlement (کرایه + تخفیف) برای این Trip.
+        create_settlement_for_trip(
+            trip=trip,
+            driver_intent=intent,
+            discount_percent=auction.discount_percent,
+        )
 
     return trip
 

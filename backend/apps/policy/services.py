@@ -107,6 +107,10 @@ def get_score_weights() -> tuple[float, float]:
     return origin / total, destination / total
 
 
+def get_fare_per_km() -> Decimal:
+    return get_setting(defaults.FARE_PER_KM)
+
+
 @dataclass(frozen=True)
 class MatchingParams:
     """
