@@ -34,7 +34,10 @@ from apps.auction.models import AuctionOffer
 from apps.intent.services import complete_intent
 from apps.settlement.services import create_settlement_for_trip
 from .models import Trip, TripPassenger
-
+from apps.settlement.services import (
+    calculate_fare,
+    create_settlement_for_trip,
+)
 
 # ============================================================
 # Trip Creation
@@ -100,10 +103,16 @@ def create_trip_from_accepted_offer(auction_offer):
     driver = auction.driver_intent.driver
 
     # Trip اصلی را ایجاد می‌کنیم.
+    final_fare = calculate_fare(
+        driver_intent=auction.driver_intent,
+        discount_percent=auction.discount_percent,
+    )
+
     trip = Trip.objects.create(
         auction=auction,
         driver=driver,
         status=Trip.Status.PENDING,
+        final_fare=final_fare,
     )
 
     # مسافر پذیرفته‌شده را به Trip متصل می‌کنیم.

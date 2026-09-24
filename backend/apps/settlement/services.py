@@ -94,17 +94,38 @@ def preview_fare(origin_point, destination_point):
 
 
 @transaction.atomic
-def create_settlement_for_trip(trip, driver_intent, discount_percent) -> Settlement:
+def create_settlement_for_trip(
+    trip,
+    driver_intent=None,
+    discount_percent=None,
+) -> Settlement:
     """
-    ساخت Settlement برای یک Trip تکمیل‌شده، در وضعیت PENDING.
+    ساخت Settlement برای یک Trip تکمیل‌شده.
 
-    اگر Trip قبلاً Settlement داشته باشد، خطا می‌دهد (OneToOne).
+    مبلغ Settlement از final_fare ذخیره‌شده روی Trip استفاده می‌کند
+    تا تغییرات بعدی Policy باعث تغییر مبلغ سفر نشود.
     """
 
     if hasattr(trip, "settlement"):
         raise BusinessLogicError("این Trip قبلاً یک Settlement دارد.")
 
-    amount = calculate_fare(driver_intent, discount_percent)
+    if trip.final_fare is None:
+        if driver_intent is None or discount_percent is None:
+            raise BusinessLogicError(
+                "قیمت نهایی Trip مشخص نشده است."
+            )
+
+        amount = calculate_fare(
+            driver_intent,
+            discount_percent,
+        )
+
+        trip.final_fare = amount
+        trip.save(
+            update_fields=["final_fare", "updated_at"]
+        )
+    else:
+        amount = trip.final_fare
 
     return Settlement.objects.create(
         trip=trip,

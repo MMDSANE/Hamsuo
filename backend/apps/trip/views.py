@@ -23,7 +23,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.pagination import PageNumberPagination
-from apps.accounts.permissions import IsAdmin
+from apps.accounts.permissions import IsAdmin, IsDriverOrPassenger
 from .models import Trip
 from .serializers import TripSerializer, AdminTripSerializer
 from .services import (
@@ -46,7 +46,7 @@ class CurrentTripView(APIView):
         trips_as_passenger
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsDriverOrPassenger]
 
     def get(self, request):
         """

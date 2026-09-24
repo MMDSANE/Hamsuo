@@ -36,6 +36,13 @@ class Trip(models.Model):
 
     route_polyline = gis_models.LineStringField(geography=True, null=True, blank=True)
 
+    final_fare = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
+
     status = models.CharField(
         max_length=10, choices=Status.choices, default=Status.PENDING
     )

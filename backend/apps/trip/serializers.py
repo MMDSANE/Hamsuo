@@ -49,18 +49,28 @@ class TripSerializer(serializers.ModelSerializer):
         read_only=True,
     )
 
+    final_fare = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        read_only=True,
+        allow_null=True,
+    )
+
     class Meta:
         model = Trip
+
         fields = [
             "id",
             "status",
             "route_polyline",
+            "final_fare",
             "started_at",
             "ended_at",
             "created_at",
             "updated_at",
             "passengers",
         ]
+
         read_only_fields = fields
 
 
@@ -106,6 +116,7 @@ class AdminTripPassengerSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = TripPassenger
+
         fields = [
             "passenger_id",
             "passenger_phone",
@@ -118,6 +129,7 @@ class AdminTripPassengerSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+
         read_only_fields = fields
 
 
@@ -315,6 +327,7 @@ class AdminTripSerializer(serializers.ModelSerializer):
             "id",
             "status",
             "route_polyline",
+            "final_fare",
             "started_at",
             "ended_at",
             "created_at",
