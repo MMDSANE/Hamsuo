@@ -106,6 +106,14 @@ class AuctionOffer(models.Model):
         limit_choices_to={"role": "passenger"},
     )
 
+    passenger_request = models.OneToOneField(
+        "matching.PassengerRequest",
+        on_delete=models.PROTECT,
+        related_name="auction_offer",
+        null=True,
+        blank=True,
+    )
+
     compatibility_score = models.DecimalField(
         max_digits=5,
         decimal_places=2,

@@ -33,6 +33,7 @@ from django.db.models import Q
 from apps.auction.models import AuctionOffer
 from apps.intent.services import complete_intent
 from apps.settlement.services import create_settlement_for_trip
+from apps.matching.models import PassengerRequest
 from .models import Trip, TripPassenger
 from apps.settlement.services import (
     calculate_fare,
@@ -251,6 +252,26 @@ def complete_trip(trip):
             driver_intent=intent,
             discount_percent=auction.discount_percent,
         )
+
+        request_ids = list(
+            trip.trip_passengers
+            .filter(
+                auction_offer__passenger_request__status=PassengerRequest.Status.ACCEPTED,
+            )
+            .values_list(
+                "auction_offer__passenger_request_id",
+                flat=True,
+            )
+        )
+
+        if request_ids:
+            PassengerRequest.objects.filter(
+                id__in=request_ids,
+                status=PassengerRequest.Status.ACCEPTED,
+            ).update(
+                status=PassengerRequest.Status.COMPLETED,
+                updated_at=timezone.now(),
+            )
 
     return trip
 

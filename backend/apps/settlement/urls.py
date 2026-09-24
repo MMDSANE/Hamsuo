@@ -6,16 +6,27 @@ Settlement URLs (Admin Only)
 
 from django.urls import path
 
-from . import views
+from .views import *
 
 app_name = "settlement"
 
 urlpatterns = [
-    path("refund-policies/", views.RefundPolicyListCreateView.as_view(), name="refund-policies-list-create"),
-    path("refund-policies/update/", views.RefundPolicyUpdateView.as_view(), name="refund-policies-update"),
+    path("refund-policies/", RefundPolicyListCreateView.as_view(), name="refund-policies-list-create"),
+    path("refund-policies/update/", RefundPolicyUpdateView.as_view(), name="refund-policies-update"),
 
-    path("payments/", views.PaymentListView.as_view(), name="payments-list"),
-    path("settlements/", views.SettlementListView.as_view(), name="settlements-list"),
+    path("payments/", PaymentListView.as_view(), name="payments-list"),
+    path("settlements/", SettlementListView.as_view(), name="settlements-list"),
 
-    path("fare-preview/", views.FarePreviewView.as_view(), name="fare-preview"),
+    path("fare-preview/", FarePreviewView.as_view(), name="fare-preview"),
+
+    path(
+        "trips/<uuid:trip_id>/payment/",
+        CreateZarinPalPaymentView.as_view(),
+        name="create-payment",
+    ),
+    path(
+        "payment/callback/",
+        ZarinPalCallbackView.as_view(),
+        name="payment-callback",
+    ),
 ]

@@ -329,3 +329,33 @@ GEOS_LIBRARY_PATH = "/opt/homebrew/opt/geos/lib/libgeos_c.dylib"
 # =========================================================
 SMS_IR_API_KEY = config("SMS_IR_API_KEY")
 SMS_IR_TEMPLATE_ID = config("SMS_IR_TEMPLATE_ID")
+
+# =========================================================
+# ZARINPAL Service
+# =========================================================
+ZARINPAL_MERCHANT_ID = config("ZARINPAL_MERCHANT_ID")
+ZARINPAL_SANDBOX = config(
+    "ZARINPAL_SANDBOX",
+    "false",
+).lower() == "true"
+
+if ZARINPAL_SANDBOX:
+    ZARINPAL_PAYMENT_URL = (
+        "https://sandbox.zarinpal.com/pg/v4/payment/request.json"
+    )
+    ZARINPAL_VERIFY_URL = (
+        "https://sandbox.zarinpal.com/pg/v4/payment/verify.json"
+    )
+    ZARINPAL_START_PAY_URL = (
+        "https://sandbox.zarinpal.com/pg/StartPay/"
+    )
+else:
+    ZARINPAL_PAYMENT_URL = (
+        "https://payment.zarinpal.com/pg/v4/payment/request.json"
+    )
+    ZARINPAL_VERIFY_URL = (
+        "https://payment.zarinpal.com/pg/v4/payment/verify.json"
+    )
+    ZARINPAL_START_PAY_URL = (
+        "https://payment.zarinpal.com/pg/StartPay/"
+    )

@@ -37,7 +37,24 @@ class Payment(models.Model):
         validators=[MinValueValidator(Decimal("0.01"))],
     )
     method = models.CharField(max_length=10, choices=Method.choices)
-    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    status = models.CharField(
+        max_length=10,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+
+    authority = models.CharField(
+        max_length=64,
+        unique=True,
+        null=True,
+        blank=True,
+    )
+
+    ref_id = models.CharField(
+        max_length=64,
+        null=True,
+        blank=True,
+    )
 
     paid_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

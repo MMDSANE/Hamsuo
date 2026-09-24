@@ -55,6 +55,7 @@ class PassengerRequest(models.Model):
         PENDING = "pending", "Pending"
         MATCHED = "matched", "Matched"
         ACCEPTED = "accepted", "Accepted"
+        COMPLETED = "completed", "Completed"
         REJECTED = "rejected", "Rejected"
         NO_MATCH = "no_match", "No Match"
         CANCELLED = "cancelled", "Cancelled"

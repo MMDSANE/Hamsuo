@@ -32,6 +32,7 @@ from django.utils import timezone
 
 from core.exceptions import EligibilityError, InvalidStateTransitionError
 from apps.intent.models import DriverIntent
+from apps.matching.models import PassengerRequest
 from apps.policy.services import (
     check_auction_allowed,
     get_daily_auction_quota,
@@ -39,6 +40,7 @@ from apps.policy.services import (
 )
 
 from .models import Auction, AuctionOffer, DailyQuota
+
 
 # ---------------------------------------------------------------------------
 # قوانین Auction
@@ -121,6 +123,7 @@ def check_and_consume_daily_quota(driver) -> DailyQuota:
 
         return quota
 
+
 @transaction.atomic
 def create_auction(
         driver_intent: DriverIntent,
@@ -175,8 +178,8 @@ def create_auction(
 
     # اگر مدت مشخص نشده باشد، مقدار پیش‌فرض استفاده می‌شود.
     duration = (
-            duration_minutes
-            or get_default_auction_duration_minutes()
+        duration_minutes
+        or get_default_auction_duration_minutes()
     )
 
     now = timezone.now()
@@ -292,12 +295,30 @@ def accept_auction(
             "شما قبلاً برای این Auction تصمیم ثبت کرده‌اید."
         )
 
+    # پیدا کردن PassengerRequest متناظر با این Auction.
+    passenger_request = PassengerRequest.objects.filter(
+        passenger=passenger,
+        matched_auction=auction,
+        status=PassengerRequest.Status.MATCHED,
+    ).first()
+
+    if passenger_request is None:
+        raise InvalidStateTransitionError(
+            "درخواست مسافر مرتبط با این Auction پیدا نشد."
+        )
+
     # ثبت قبول Passenger.
     offer = AuctionOffer.objects.create(
         auction=auction,
         passenger=passenger,
+        passenger_request=passenger_request,
         compatibility_score=compatibility_score,
         status=AuctionOffer.Status.ACCEPTED,
+    )
+
+    passenger_request.status = PassengerRequest.Status.ACCEPTED
+    passenger_request.save(
+        update_fields=["status", "updated_at"]
     )
 
     # بعد از قبول Passenger، Trip واقعی ساخته می‌شود.
