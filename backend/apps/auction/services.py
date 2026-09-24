@@ -70,13 +70,7 @@ def _get_or_create_daily_quota(driver) -> DailyQuota:
 
 
 def check_and_consume_daily_quota(driver) -> DailyQuota:
-    """
-    بررسی و مصرف یک واحد از سهمیه روزانه Auction راننده.
-    """
-
     with transaction.atomic():
-
-        # قفل کردن سهمیه برای جلوگیری از Race Condition.
         quota = (
             DailyQuota.objects
             .select_for_update()
@@ -88,23 +82,34 @@ def check_and_consume_daily_quota(driver) -> DailyQuota:
         )
 
         if quota is None:
-            # ساخت سهمیه در صورت نبود رکورد امروز.
             quota = _get_or_create_daily_quota(driver)
 
-            # واکشی مجدد با قفل دیتابیس.
             quota = (
                 DailyQuota.objects
                 .select_for_update()
                 .get(pk=quota.pk)
             )
+        else:
+            # Policy باید در لحظه بررسی شود.
+            # اگر Admin سهمیه روزانه را تغییر داده باشد،
+            # مقدار DailyQuota فعلی نیز باید با Policy هماهنگ شود.
+            current_max_auctions = get_daily_auction_quota()
 
-        # بررسی باقی‌مانده سهمیه.
+            if quota.max_auctions != current_max_auctions:
+                quota.max_auctions = current_max_auctions
+
+                quota.save(
+                    update_fields=[
+                        "max_auctions",
+                        "updated_at",
+                    ]
+                )
+
         if quota.remaining <= 0:
             raise EligibilityError(
                 "سهمیه روزانه Auction این راننده به پایان رسیده است."
             )
 
-        # مصرف یک واحد سهمیه.
         quota.used_auctions += 1
 
         quota.save(
@@ -115,7 +120,6 @@ def check_and_consume_daily_quota(driver) -> DailyQuota:
         )
 
         return quota
-
 
 @transaction.atomic
 def create_auction(

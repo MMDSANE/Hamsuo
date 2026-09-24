@@ -4,8 +4,12 @@ Intent Serializers
 تبدیل داده بین فرمت API (JSON) و مدل‌های DriverIntent / LockedDestination.
 """
 
+from decimal import Decimal
+
 from django.contrib.gis.geos import Point
 from rest_framework import serializers
+
+from apps.settlement.services import calculate_fare
 
 from .models import DriverIntent, LockedDestination
 
@@ -50,9 +54,10 @@ class DriverIntentCreateSerializer(serializers.Serializer):
     destination = PointInputSerializer()
 
     # میزان تخفیف پیشنهادی راننده برای Auction
+    # نکته: سقف واقعی تخفیف پویا و از Policy است (فعلاً حداکثر پیش‌فرض ۳۰٪)
+    # و ممکن است بسته به منطقه/ساعت کمتر باشد؛ رد آن در create_auction اتفاق می‌افتد.
     discount_percent = serializers.FloatField(
         min_value=0.01,
-        max_value=30.00,
     )
 
     # مدت Auction؛ در صورت عدم ارسال، create_auction مقدار پیش‌فرض خودش را استفاده می‌کند.
@@ -103,6 +108,11 @@ class DriverIntentSerializer(serializers.ModelSerializer):
         read_only=True,
     )
 
+    # اطلاعات Auction (در صورت ساخته شدن) — تخفیف نهایی و قیمتی
+    # که راننده بعد از ثبت باید ببیند.
+    discount_percent = serializers.SerializerMethodField()
+    final_price = serializers.SerializerMethodField()
+
     class Meta:
         model = DriverIntent
 
@@ -114,11 +124,25 @@ class DriverIntentSerializer(serializers.ModelSerializer):
             "status",
             "locked_at",
             "locked_destination",
+            "discount_percent",
+            "final_price",
             "created_at",
             "updated_at",
         ]
 
         read_only_fields = fields
+
+    def get_discount_percent(self, obj) -> Decimal | None:
+        auction = getattr(obj, "auction", None)
+        return auction.discount_percent if auction else None
+
+    def get_final_price(self, obj) -> Decimal | None:
+        auction = getattr(obj, "auction", None)
+
+        if auction is None:
+            return None
+
+        return calculate_fare(obj, auction.discount_percent)
 
 
 class AdminDriverIntentSerializer(serializers.ModelSerializer):
@@ -142,6 +166,9 @@ class AdminDriverIntentSerializer(serializers.ModelSerializer):
     origin = serializers.SerializerMethodField()
     destination = serializers.SerializerMethodField()
 
+    discount_percent = serializers.SerializerMethodField()
+    final_price = serializers.SerializerMethodField()
+
     class Meta:
         model = DriverIntent
 
@@ -154,6 +181,8 @@ class AdminDriverIntentSerializer(serializers.ModelSerializer):
             "destination",
             "status",
             "locked_at",
+            "discount_percent",
+            "final_price",
             "created_at",
             "updated_at",
         ]
@@ -179,3 +208,15 @@ class AdminDriverIntentSerializer(serializers.ModelSerializer):
             "latitude": obj.destination_point.y,
             "longitude": obj.destination_point.x,
         }
+
+    def get_discount_percent(self, obj) -> Decimal | None:
+        auction = getattr(obj, "auction", None)
+        return auction.discount_percent if auction else None
+
+    def get_final_price(self, obj) -> Decimal | None:
+        auction = getattr(obj, "auction", None)
+
+        if auction is None:
+            return None
+
+        return calculate_fare(obj, auction.discount_percent)

@@ -92,19 +92,10 @@ class DriverIntentCreateView(APIView):
 
         try:
             # مرحله ۱: ایجاد Intent در وضعیت PENDING.
-            intent = services.create_driver_intent(
+            intent = services.create_and_activate_intent(
                 driver=request.user,
                 origin_point=origin_geo,
                 destination_point=destination_geo,
-            )
-
-            # مرحله ۲: قفل کردن مقصد.
-            intent = services.lock_destination(intent)
-
-            # مرحله ۳ و ۴:
-            # بررسی Eligibility + فعال کردن Intent + ساخت Auction.
-            intent = services.activate_intent(
-                intent=intent,
                 discount_percent=discount_percent,
                 duration_minutes=duration_minutes,
             )

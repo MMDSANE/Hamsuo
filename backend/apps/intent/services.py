@@ -17,9 +17,8 @@ View فقط این توابع را صدا می‌زند.
 
 from django.db import transaction
 from django.utils import timezone
-
+from apps.auction.services import create_auction, expire_auction
 from apps.accounts.models import User
-from apps.auction.services import create_auction
 from apps.policy.services import (
     get_min_driver_rating,
     get_min_trip_distance_meters,
@@ -30,6 +29,8 @@ from core.exceptions import (
 )
 from core.utils import haversine_meters
 from .models import DriverIntent, LockedDestination
+from apps.matching.models import PassengerRequest
+
 
 # ---------------------------------------------------------------------------
 # قوانین Eligibility
@@ -292,6 +293,7 @@ def complete_intent(intent: DriverIntent):
 
     return intent
 
+
 @transaction.atomic
 def cancel_intent(intent: DriverIntent):
     """
@@ -330,7 +332,25 @@ def cancel_intent(intent: DriverIntent):
         ]
     )
 
+    # اگر Intent یک Auction فعال دارد، آن هم باید Expire شود؛
+    # وگرنه با اینکه Intent لغو شده، Auction همچنان در
+    # get_active_auctions() به مسافران جدید نشان داده می‌شود.
+    if hasattr(intent, "auction") and intent.auction.status == intent.auction.Status.ACTIVE:
+        expire_auction(intent.auction)
+
+    PassengerRequest.objects.filter(
+        matched_auction__driver_intent=intent,
+        status=PassengerRequest.Status.MATCHED,
+    ).update(
+        status=PassengerRequest.Status.NO_MATCH,
+        matched_auction=None,
+        compatibility_score=None,
+    )
+
     return intent
+
+    return intent
+
 
 def get_active_intent_for_driver(driver):
     """
@@ -343,3 +363,28 @@ def get_active_intent_for_driver(driver):
         driver=driver,
         status__in=_get_active_statuses(),
     ).first()
+
+
+@transaction.atomic
+def create_and_activate_intent(
+        driver,
+        origin_point,
+        destination_point,
+        discount_percent,
+        duration_minutes=None,
+):
+    intent = create_driver_intent(
+        driver=driver,
+        origin_point=origin_point,
+        destination_point=destination_point,
+    )
+
+    intent = lock_destination(intent)
+
+    intent = activate_intent(
+        intent=intent,
+        discount_percent=discount_percent,
+        duration_minutes=duration_minutes,
+    )
+
+    return intent

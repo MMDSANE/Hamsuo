@@ -1,5 +1,9 @@
+from decimal import Decimal
+
 from django.contrib.gis.geos import Point
 from rest_framework import serializers
+
+from apps.settlement.services import calculate_fare
 
 from .models import PassengerRequest
 
@@ -80,6 +84,10 @@ class PassengerRequestSerializer(serializers.ModelSerializer):
         allow_null=True,
     )
 
+    # قیمت نهایی (بعد از تخفیف) همان Auctionِ Match‌شده —
+    # چیزی که مسافر باید ببیند تا تصمیم بگیرد Accept کند یا نه.
+    final_price = serializers.SerializerMethodField()
+
     class Meta:
         model = PassengerRequest
 
@@ -91,12 +99,24 @@ class PassengerRequestSerializer(serializers.ModelSerializer):
             "status",
             "matched_auction",
             "matched_driver_id",
+            "final_price",
             "compatibility_score",
             "created_at",
             "updated_at",
         ]
 
         read_only_fields = fields
+
+    def get_final_price(self, obj) -> Decimal | None:
+        if obj.matched_auction_id is None:
+            return None
+
+        auction = obj.matched_auction
+
+        return calculate_fare(
+            auction.driver_intent,
+            auction.discount_percent,
+        )
 
 
 class AdminPassengerRequestSerializer(serializers.ModelSerializer):
@@ -131,6 +151,8 @@ class AdminPassengerRequestSerializer(serializers.ModelSerializer):
         allow_null=True,
     )
 
+    final_price = serializers.SerializerMethodField()
+
     origin = serializers.SerializerMethodField()
     destination = serializers.SerializerMethodField()
 
@@ -147,12 +169,24 @@ class AdminPassengerRequestSerializer(serializers.ModelSerializer):
             "matched_auction",
             "matched_driver_id",
             "matched_driver_phone_number",
+            "final_price",
             "compatibility_score",
             "created_at",
             "updated_at",
         ]
 
         read_only_fields = fields
+
+    def get_final_price(self, obj) -> Decimal | None:
+        if obj.matched_auction_id is None:
+            return None
+
+        auction = obj.matched_auction
+
+        return calculate_fare(
+            auction.driver_intent,
+            auction.discount_percent,
+        )
 
     def get_origin(self, obj):
         """تبدیل Point مبدأ به latitude/longitude برای Frontend."""

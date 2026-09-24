@@ -2,14 +2,17 @@
 Policy Services
 ===============
 
-تنها منبع تعریف قوانین Business در Hamsuo.
+تنها منبع اجرای Business Policy در Hamsuo.
 
-اپ‌های intent / auction / matching مقدارها و تصمیم‌ها را
-از همین فایل می‌گیرند و ثابت Hardcode ندارند.
+مقدار تمام Policyهای قابل تنظیم از دیتابیس خوانده می‌شود
+و توسط Admin قابل مدیریت است.
+
+defaults.py فقط شامل کلیدها و مشخصات Validation است
+و هیچ مقدار Business Policy در آن نگهداری نمی‌شود.
 
 مسئولیت‌ها:
 
-    1. مقدارهای قابل تنظیم (PolicySetting) با fallback به defaults.py
+    1. خواندن PolicySetting از دیتابیس
     2. سقف تخفیف: سراسری (DiscountCap) + منطقه‌ای (RegionRule)
     3. ساعت‌های ممنوع/مجاز: سراسری و به‌ازای هر منطقه (TimeWindow)
     4. منطقه‌های آزاد / محدود / ممنوع (RegionRule)
@@ -28,7 +31,12 @@ from core.exceptions import EligibilityError
 
 from . import defaults
 from .geo import point_in_boundary
-from .models import DiscountCap, PolicySetting, RegionRule, TimeWindow
+from .models import (
+    DiscountCap,
+    PolicySetting,
+    RegionRule,
+    TimeWindow,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -37,24 +45,32 @@ from .models import DiscountCap, PolicySetting, RegionRule, TimeWindow
 
 def get_setting(key: str) -> Decimal:
     """
-    مقدار فعال یک PolicySetting؛ اگر نبود مقدار پیش‌فرض.
+    مقدار فعال یک PolicySetting را مستقیماً از دیتابیس می‌خواند.
 
-    کلید نامعتبر KeyError می‌دهد (خطای برنامه‌نویسی است، نه خطای کاربر).
+    اگر کلید نامعتبر باشد KeyError می‌دهد.
+    اگر Policy در دیتابیس وجود نداشته باشد، خطای EligibilityError
+    ایجاد می‌شود؛ چون Policyها باید توسط Admin تنظیم شده باشند.
     """
 
-    spec = defaults.SETTING_SPECS[key]
+    if key not in defaults.SETTING_SPECS:
+        raise KeyError(f"Unknown policy setting: {key}")
 
     value = (
         PolicySetting.objects
-        .filter(key=key, is_active=True)
+        .filter(
+            key=key,
+            is_active=True,
+        )
         .values_list("value", flat=True)
         .first()
     )
 
     if value is None:
-        return spec.default
+        raise EligibilityError(
+            f"Policy «{key}» تنظیم نشده است."
+        )
 
-    return Decimal(value)
+    return Decimal(str(value))
 
 
 def get_min_driver_rating() -> Decimal:
@@ -87,24 +103,34 @@ def get_min_acceptable_score() -> float:
 
 def get_score_weights() -> tuple[float, float]:
     """
-    وزن (Origin, Destination) برای Compatibility Score.
+    وزن‌های Origin و Destination را از دیتابیس می‌خواند.
 
-    وزن‌ها نرمال می‌شوند تا مجموعشان همیشه ۱ باشد
-    و امتیاز نهایی در بازه 0 تا 1 بماند.
+    وزن‌ها برای استفاده در Compatibility Score نرمال می‌شوند
+    تا مجموع آن‌ها همیشه ۱ باشد.
+
+    اگر مجموع وزن‌ها صفر باشد، Policy نامعتبر است و
+    EligibilityError ایجاد می‌شود.
     """
 
-    origin = float(get_setting(defaults.ORIGIN_SCORE_WEIGHT))
-    destination = float(get_setting(defaults.DESTINATION_SCORE_WEIGHT))
+    origin = float(
+        get_setting(defaults.ORIGIN_SCORE_WEIGHT)
+    )
+
+    destination = float(
+        get_setting(defaults.DESTINATION_SCORE_WEIGHT)
+    )
+
     total = origin + destination
 
     if total <= 0:
-        origin = float(defaults.SETTING_SPECS[defaults.ORIGIN_SCORE_WEIGHT].default)
-        destination = float(
-            defaults.SETTING_SPECS[defaults.DESTINATION_SCORE_WEIGHT].default
+        raise EligibilityError(
+            "مجموع وزن‌های Origin و Destination باید بیشتر از صفر باشد."
         )
-        total = origin + destination
 
-    return origin / total, destination / total
+    return (
+        origin / total,
+        destination / total,
+    )
 
 
 def get_fare_per_km() -> Decimal:
@@ -126,11 +152,17 @@ class MatchingParams:
 
 
 def get_matching_params() -> MatchingParams:
+    """
+    تمام Policyهای موردنیاز Matching را از دیتابیس می‌خواند.
+    """
+
     origin_weight, destination_weight = get_score_weights()
 
     return MatchingParams(
         max_origin_distance_meters=get_max_origin_distance_meters(),
-        max_destination_distance_meters=get_max_destination_distance_meters(),
+        max_destination_distance_meters=(
+            get_max_destination_distance_meters()
+        ),
         min_acceptable_score=get_min_acceptable_score(),
         origin_weight=origin_weight,
         destination_weight=destination_weight,
@@ -143,20 +175,29 @@ def get_matching_params() -> MatchingParams:
 
 def get_global_discount_cap() -> Decimal:
     """
-    سقف تخفیف سراسری: کمترین DiscountCap فعال،
-    یا مقدار پیش‌فرض اگر هیچ‌کدام ثبت نشده باشد.
+    سقف تخفیف سراسری را از DiscountCapهای فعال می‌خواند.
+
+    اگر چند سقف فعال وجود داشته باشد،
+    کمترین مقدار اعمال می‌شود.
+
+    اگر هیچ DiscountCap فعالی وجود نداشته باشد،
+    Policy ناقص است و EligibilityError ایجاد می‌شود.
     """
 
     lowest = (
         DiscountCap.objects
         .filter(is_active=True)
-        .aggregate(lowest=Min("max_percent"))["lowest"]
+        .aggregate(
+            lowest=Min("max_percent")
+        )["lowest"]
     )
 
     if lowest is None:
-        return defaults.DEFAULT_MAX_DISCOUNT_PERCENT
+        raise EligibilityError(
+            "هیچ سقف تخفیف سراسری فعالی تنظیم نشده است."
+        )
 
-    return Decimal(lowest)
+    return Decimal(str(lowest))
 
 
 # ---------------------------------------------------------------------------
@@ -172,21 +213,34 @@ def _window_contains(window: TimeWindow, local_dt) -> bool:
     """
 
     days = window.days_of_week or []
+
     current = local_dt.time()
-    start, end = window.start_time, window.end_time
+    start = window.start_time
+    end = window.end_time
 
     if start < end:
-        return start <= current < end and (
-            not days or local_dt.weekday() in days
+        return (
+            start <= current < end
+            and (
+                not days
+                or local_dt.weekday() in days
+            )
         )
 
     # بازه از نیمه‌شب رد می‌شود.
     if current >= start:
-        return not days or local_dt.weekday() in days
+        return (
+            not days
+            or local_dt.weekday() in days
+        )
 
     if current < end:
         previous_day = (local_dt.weekday() - 1) % 7
-        return not days or previous_day in days
+
+        return (
+            not days
+            or previous_day in days
+        )
 
     return False
 
@@ -195,11 +249,28 @@ def _evaluate_time_rules(windows, local_dt):
     """
     ارزیابی مجموعه‌ای از TimeWindowها.
 
-    خروجی: (allowed, matched_allowed_window, blocking_window)
+    خروجی:
+
+        (
+            allowed,
+            matched_allowed_window,
+            blocking_window,
+        )
+
+    قوانین:
+
+        BLOCKED همیشه بر ALLOWED غلبه دارد.
+
+        اگر هیچ ALLOWEDای وجود نداشته باشد،
+        محدودیت ALLOWED وجود ندارد.
+
+        اگر ALLOWED وجود داشته باشد،
+        زمان فعلی باید داخل یکی از آن‌ها باشد.
     """
 
     windows = list(windows)
 
+    # BLOCKED همیشه اولویت دارد.
     for window in windows:
         if (
             window.rule_type == TimeWindow.RuleType.BLOCKED
@@ -208,10 +279,13 @@ def _evaluate_time_rules(windows, local_dt):
             return False, None, window
 
     allowed_windows = [
-        window for window in windows
+        window
+        for window in windows
         if window.rule_type == TimeWindow.RuleType.ALLOWED
     ]
 
+    # اگر ALLOWED تعریف نشده باشد،
+    # محدودیت زمانی از این مجموعه وجود ندارد.
     if not allowed_windows:
         return True, None, None
 
@@ -231,9 +305,14 @@ class AuctionPolicyDecision:
     """
     نتیجه ارزیابی Policy برای ساخت Auction.
 
-    max_discount_percent: سقف نهایی تخفیف (کمینه سراسری و منطقه‌ای)
-    time_window:          بازه ALLOWED که حراج داخل آن ساخته می‌شود (اگر وجود داشته باشد)
-    region_rule:          محدودکننده‌ترین منطقه‌ای که مسیر راننده با آن برخورد دارد
+    max_discount_percent:
+        سقف نهایی تخفیف؛ کمینه سقف سراسری و منطقه‌ای.
+
+    time_window:
+        بازه ALLOWED که حراج داخل آن ساخته می‌شود.
+
+    region_rule:
+        محدودکننده‌ترین منطقه‌ای که مسیر راننده با آن برخورد دارد.
     """
 
     max_discount_percent: Decimal
@@ -242,58 +321,98 @@ class AuctionPolicyDecision:
 
 
 def _active_regions():
+    """
+    تمام RegionRuleهای فعال دارای boundary را همراه با
+    TimeWindowهای فعال آن‌ها می‌خواند.
+    """
+
     return (
         RegionRule.objects
-        .filter(is_active=True, boundary__isnull=False)
+        .filter(
+            is_active=True,
+            boundary__isnull=False,
+        )
         .prefetch_related(
             Prefetch(
                 "time_windows",
-                queryset=TimeWindow.objects.filter(is_active=True),
+                queryset=TimeWindow.objects.filter(
+                    is_active=True,
+                ),
             )
         )
         .order_by("id")
     )
 
 
-def check_auction_allowed(driver_intent, at=None) -> AuctionPolicyDecision:
+def check_auction_allowed(
+    driver_intent,
+    at=None,
+) -> AuctionPolicyDecision:
     """
-    بررسی اینکه آیا الان اجازه ساخت Auction برای این Intent وجود دارد.
+    بررسی می‌کند که آیا در زمان فعلی اجازه ساخت Auction
+    برای DriverIntent وجود دارد یا خیر.
 
     قوانین:
-        1. بازه‌های زمانی سراسری (ممنوع / مجاز)
-        2. منطقه‌هایی که مبدأ یا مقصد راننده داخل آن‌ها است:
-            - BLOCKED           → ممنوع
-            - بازه‌های همان منطقه → مثل قانون سراسری
-            - LIMITED           → سقف تخفیف منطقه اعمال می‌شود
 
-    در صورت نقض قوانین EligibilityError پرتاب می‌شود.
+        1. بازه‌های زمانی سراسری:
+            - BLOCKED → ممنوع
+            - ALLOWED → در صورت وجود، فقط داخل آن مجاز
+
+        2. RegionRule:
+            - BLOCKED → ممنوع
+            - TimeWindow منطقه → اعمال می‌شود
+            - LIMITED → سقف تخفیف منطقه‌ای اعمال می‌شود
+            - FREE → بدون محدودیت تخفیف منطقه‌ای
+
+        3. سقف نهایی تخفیف:
+            کمترین مقدار بین سقف سراسری و سقف منطقه‌ای.
+
+    در صورت نقض Policy، EligibilityError پرتاب می‌شود.
     در غیر این صورت AuctionPolicyDecision برمی‌گردد.
     """
 
-    local_now = timezone.localtime(at or timezone.now())
-
-    # ۱) قوانین زمانی سراسری
-    global_windows = TimeWindow.objects.filter(
-        is_active=True,
-        region_rule__isnull=True,
+    local_now = timezone.localtime(
+        at or timezone.now()
     )
 
-    allowed, matched_window, blocking_window = _evaluate_time_rules(
+    # -----------------------------------------------------------------------
+    # 1) قوانین زمانی سراسری
+    # -----------------------------------------------------------------------
+
+    global_windows = (
+        TimeWindow.objects
+        .filter(
+            is_active=True,
+            region_rule__isnull=True,
+        )
+    )
+
+    (
+        allowed,
+        matched_window,
+        blocking_window,
+    ) = _evaluate_time_rules(
         global_windows,
         local_now,
     )
 
     if not allowed:
+
         if blocking_window is not None:
             raise EligibilityError(
-                f"در این ساعت ثبت حراج مجاز نیست ({blocking_window.name})."
+                f"در این ساعت ثبت حراج مجاز نیست "
+                f"({blocking_window.name})."
             )
 
         raise EligibilityError(
-            "ثبت حراج فقط در بازه‌های زمانی مجاز امکان‌پذیر است."
+            "ثبت حراج فقط در بازه‌های زمانی مجاز "
+            "امکان‌پذیر است."
         )
 
-    # ۲) قوانین منطقه‌ای
+    # -----------------------------------------------------------------------
+    # 2) قوانین منطقه‌ای
+    # -----------------------------------------------------------------------
+
     origin = driver_intent.origin_point
     destination = driver_intent.destination_point
 
@@ -302,49 +421,103 @@ def check_auction_allowed(driver_intent, at=None) -> AuctionPolicyDecision:
     first_region = None
 
     for region in _active_regions():
+
+        # بررسی برخورد مبدأ یا مقصد با منطقه
         if not (
-            point_in_boundary(origin, region.boundary)
-            or point_in_boundary(destination, region.boundary)
+            point_in_boundary(
+                origin,
+                region.boundary,
+            )
+            or point_in_boundary(
+                destination,
+                region.boundary,
+            )
         ):
             continue
 
+        # ---------------------------------------------------------------
+        # BLOCKED
+        # ---------------------------------------------------------------
+
         if region.status == RegionRule.Status.BLOCKED:
             raise EligibilityError(
-                f"ثبت حراج در منطقه «{region.name}» مجاز نیست."
+                f"ثبت حراج در منطقه "
+                f"«{region.name}» مجاز نیست."
             )
 
-        region_allowed, region_window, _blocking = _evaluate_time_rules(
+        # ---------------------------------------------------------------
+        # TimeWindow منطقه
+        # ---------------------------------------------------------------
+
+        (
+            region_allowed,
+            region_window,
+            blocking_window,
+        ) = _evaluate_time_rules(
             region.time_windows.all(),
             local_now,
         )
 
         if not region_allowed:
+
+            if blocking_window is not None:
+                raise EligibilityError(
+                    f"در منطقه «{region.name}» "
+                    f"در این ساعت ثبت حراج مجاز نیست "
+                    f"({blocking_window.name})."
+                )
+
             raise EligibilityError(
-                f"در منطقه «{region.name}» در این ساعت ثبت حراج مجاز نیست."
+                f"در منطقه «{region.name}» "
+                "در این ساعت ثبت حراج مجاز نیست."
             )
 
-        if matched_window is None:
+        # اگر هنوز Window سراسری match نشده،
+        # Window منطقه‌ای را نگه می‌داریم.
+        if matched_window is None and region_window is not None:
             matched_window = region_window
 
         if first_region is None:
             first_region = region
 
+        # ---------------------------------------------------------------
+        # LIMITED
+        # ---------------------------------------------------------------
+
         if (
             region.status == RegionRule.Status.LIMITED
             and region.max_discount_percent is not None
-            and (strictest_cap is None or region.max_discount_percent < strictest_cap)
         ):
-            strictest_cap = Decimal(region.max_discount_percent)
-            strictest_region = region
+            region_cap = Decimal(
+                str(region.max_discount_percent)
+            )
 
-    # ۳) سقف نهایی تخفیف
-    cap = get_global_discount_cap()
+            if (
+                strictest_cap is None
+                or region_cap < strictest_cap
+            ):
+                strictest_cap = region_cap
+                strictest_region = region
+
+    # -----------------------------------------------------------------------
+    # 3) سقف نهایی تخفیف
+    # -----------------------------------------------------------------------
+
+    global_cap = get_global_discount_cap()
 
     if strictest_cap is not None:
-        cap = min(cap, strictest_cap)
+        final_cap = min(
+            global_cap,
+            strictest_cap,
+        )
+    else:
+        final_cap = global_cap
 
     return AuctionPolicyDecision(
-        max_discount_percent=cap,
+        max_discount_percent=final_cap,
         time_window=matched_window,
-        region_rule=strictest_region or first_region,
+        region_rule=(
+            strictest_region
+            or first_region
+        ),
     )

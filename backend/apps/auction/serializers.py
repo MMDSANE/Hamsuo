@@ -1,4 +1,8 @@
+from decimal import Decimal
+
 from rest_framework import serializers
+
+from apps.settlement.services import calculate_fare
 
 from .models import Auction, AuctionOffer
 
@@ -15,6 +19,9 @@ from .models import Auction, AuctionOffer
 # =============================================================================
 class AuctionSerializer(serializers.ModelSerializer):
 
+    # قیمت نهایی (بعد از تخفیف) — چیزی که مسافر باید ببیند، نه درصد خام.
+    final_price = serializers.SerializerMethodField()
+
     class Meta:
         model = Auction
 
@@ -22,6 +29,7 @@ class AuctionSerializer(serializers.ModelSerializer):
             "id",
             "driver_intent",
             "discount_percent",
+            "final_price",
             "status",
             "activated_at",
             "expires_at",
@@ -33,12 +41,16 @@ class AuctionSerializer(serializers.ModelSerializer):
             "id",
             "driver_intent",
             "discount_percent",
+            "final_price",
             "status",
             "activated_at",
             "expires_at",
             "created_at",
             "updated_at",
         ]
+
+    def get_final_price(self, obj) -> Decimal:
+        return calculate_fare(obj.driver_intent, obj.discount_percent)
 
 
 # =============================================================================
@@ -53,6 +65,8 @@ class AuctionSerializer(serializers.ModelSerializer):
 # =============================================================================
 class AdminAuctionSerializer(serializers.ModelSerializer):
 
+    final_price = serializers.SerializerMethodField()
+
     class Meta:
         model = Auction
 
@@ -60,6 +74,7 @@ class AdminAuctionSerializer(serializers.ModelSerializer):
             "id",
             "driver_intent",
             "discount_percent",
+            "final_price",
             "time_window",
             "region_rule",
             "status",
@@ -73,12 +88,16 @@ class AdminAuctionSerializer(serializers.ModelSerializer):
             "id",
             "driver_intent",
             "discount_percent",
+            "final_price",
             "status",
             "activated_at",
             "expires_at",
             "created_at",
             "updated_at",
         ]
+
+    def get_final_price(self, obj) -> Decimal:
+        return calculate_fare(obj.driver_intent, obj.discount_percent)
 
 
 # =============================================================================
