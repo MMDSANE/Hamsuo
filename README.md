@@ -1,5 +1,45 @@
 # HAMSUO | همسو
 
+## ⚡ Quick Reference (برای Agent جدید — قبل از هر چیز این را بخوان)
+
+```text
+وضعیت:            Backend Core کامل — قدم بعدی: Celery + Realtime، بعد Frontend
+شروع فردا:         Celery (اول از همه: expire_due_auctions) + Django Channels
+معماری:            Django Monolith، هر Domain یک App جدا با services.py
+قانون طلایی:        Business Logic → services.py | Business Rule قابل تنظیم → apps/policy
+تصمیمات قفل‌شده:    بخش ۶۷ را قبل از هر تغییر بخوان (Auction First-Accept را تغییر نده)
+```
+
+**ترتیب Endpointهای Flow اصلی (Happy Path):**
+
+| # | نقش | Endpoint | نتیجه |
+|---|------|----------|-------|
+| 1 | Driver | `POST /api/settlement/fare-preview/` | دیدن قیمت پایه + سقف تخفیف |
+| 2 | Driver | `POST /api/intent/create/` | Intent + Lock + Eligibility + Auction (یکجا) |
+| 3 | Driver | `GET /api/intent/me/` | چک وضعیت Intent فعال |
+| 4 | Passenger | `POST /api/matching/request/` | ثبت درخواست + Matching فوری |
+| 5 | Passenger | `POST /api/auction/accept/` یا `reject/` | تصمیم روی Auction پیشنهادی |
+| 6 | Driver | `POST /api/trip/start/` | شروع سفر |
+| 7 | Passenger/Driver | `POST /api/safety/sos/` | (در صورت نیاز) اضطراری |
+| 8 | Driver | `POST /api/trip/complete/` | پایان سفر → Intent/Request COMPLETED |
+| 9 | Passenger | `POST /api/settlement/trips/<trip_id>/payment/` | پرداخت (ZarinPal) |
+
+**جایی که هرکدوم تعریف شده (برای خوندن سریع قبل از تغییر):**
+
+```text
+Business Rules (قانون‌ها)     → apps/policy/defaults.py, apps/policy/services.py
+Driver Intent Flow            → apps/intent/services.py
+Auction + Discount + Quota    → apps/auction/services.py
+Passenger Matching            → apps/matching/services.py
+Trip Lifecycle                → apps/trip/services.py
+Fare/Payment/Refund           → apps/settlement/services.py
+SOS/Safety                    → apps/safety/services.py
+```
+
+اگر README و کد اختلاف داشتند: کد فعلی را بررسی کن، رفتار واقعی را حفظ کن، بعد README را به‌روز کن (بخش ۷۰).
+
+---
+
 ## Technical Handoff & Current System State
 
 > این سند مرجع اصلی ادامه توسعه پروژه HAMSUO است.
@@ -71,6 +111,7 @@ Trip
   ├────────► Safety
   ├────────► Trust
   ├────────► Settlement
+  └────────► Anomaly
   │
   ▼
 Trip Completed
@@ -83,7 +124,7 @@ Intent Completed
 
 # 3. Current Project Status
 
-وضعیت واقعی فعلی:
+وضعیت فعلی:
 
 ```text
 accounts    ✅
@@ -91,35 +132,29 @@ intent      ✅
 auction     ✅
 matching    ✅
 trip        ✅
-policy      🟢 Core Complete (Admin API pending)
-safety      ⏳ NEXT PHASE
+policy      ✅ Core + Admin
+safety      ✅ MVP
 trust       ⏳
-settlement  ⏳
+settlement  ✅ MVP
 anomaly     ⏳
 realtime    ⏳
 Celery      ⏳
 frontend    ⏳
 ```
 
-بنابراین:
+هسته اصلی Backend و APIهای موردنیاز فعلی پیاده‌سازی شده‌اند.
+
+تمرکز بعدی:
 
 ```text
-Accounts
-   ↓
-Intent
-   ↓
-Auction
-   ↓
-Matching
-   ↓
-Trip
-   ↓
-Policy (business rules extracted from all of the above)
+Celery + Realtime
+        ↓
+Frontend Integration
+        ↓
+Full End-to-End Testing
+        ↓
+Production Hardening
 ```
-
-تا این مرحله پیاده‌سازی شده است.
-
-**قدم بعدی اصلی: `Policy Admin API` (بخش ۳۶.۴)، سپس `safety`**
 
 ---
 
@@ -213,40 +248,28 @@ Response
 
 ---
 
-## Rule 2 — No IDs in URL
+## Rule 2 — API IDs
 
-یکی از قوانین اصلی HAMSUO:
-
-```text
-NO IDs IN URL PATHS
-```
-
-نباید APIهایی مثل این طراحی شوند:
+اصل اولیه پروژه این بوده که تا حد امکان ID داخل URL قرار نگیرد:
 
 ```text
-/trip/<id>/
-/auction/<id>/accept/
-/intent/<id>/complete/
-```
-
-در عوض سیستم از:
-
-```text
-request.user
-```
-
-و در صورت نیاز Request Body استفاده می‌کند.
-
-نمونه:
-
-```text
-POST /api/trip/start/
-POST /api/trip/complete/
 POST /api/auction/accept/
 POST /api/auction/reject/
+POST /api/trip/start/
+POST /api/trip/complete/
 ```
 
-**این قانون در طراحی Policy Admin API (بخش ۳۶.۴) هم باید رعایت شود** — یعنی حتی مدیریت TimeWindow/RegionRule هم نباید از ID در URL استفاده کند.
+اما این **قانون مطلق برای تمام APIها نیست**.
+
+برای مثال Payment API فعلی:
+
+```text
+POST /api/settlement/trips/<trip_id>/payment/
+```
+
+است.
+
+بنابراین قبل از ساخت API جدید باید الگوی APIهای همان App بررسی شود و بدون دلیل معماری موجود تغییر نکند.
 
 ---
 
@@ -280,7 +303,22 @@ DO NOT REWRITE IT
 
 فقط برای تمیزتر بودن معماری، سیستم موجود بازطراحی نشود.
 
-Policy Phase دقیقاً طبق همین قانون انجام شد: منطق و جریان `intent` / `auction` / `matching` عوض نشد، فقط ثابت‌های Hardcode با فراخوانی `apps.policy.services` جایگزین شدند.
+Policy Phase نیز طبق همین قانون انجام شد: منطق `intent` / `auction` / `matching` عوض نشد، فقط Business Ruleهای Hardcode شده به Policy منتقل شدند.
+
+---
+
+## Rule 5 — Business Rules
+
+Business Ruleهای قابل تنظیم نباید در Appهای Domain به‌صورت Hardcode پراکنده شوند.
+
+منبع اصلی Policy:
+
+```text
+apps/policy/defaults.py
+apps/policy/services.py
+```
+
+است.
 
 ---
 
@@ -320,7 +358,7 @@ IsDriverOrPassenger
 
 ## DriverProfile
 
-اطلاعات راننده:
+اطلاعات راننده شامل مواردی مانند:
 
 ```text
 national_id
@@ -352,7 +390,7 @@ rating = models.DecimalField(
 قانون فعلی:
 
 ```text
-Driver Rating >= get_min_driver_rating()   # از Policy (پیش‌فرض 4.00)
+Driver Rating >= get_min_driver_rating()
         ↓
 Eligible
 ```
@@ -371,6 +409,7 @@ Route Lock
 Eligibility
 Intent Activation
 Intent Completion
+Intent Cancellation
 ```
 
 Models:
@@ -394,7 +433,7 @@ ACTIVE
 COMPLETED
 ```
 
-Cancel نیز پیاده‌سازی شده (بخش ۴۶):
+Cancel:
 
 ```text
 PENDING / LOCKED / ACTIVE
@@ -433,12 +472,6 @@ check_eligibility()
 activate_intent()
         ↓
 ACTIVE
-```
-
-بعد از Active شدن:
-
-```text
-activate_intent()
         ↓
 create_auction()
 ```
@@ -452,9 +485,9 @@ create_auction()
 ```text
 phone verified
 AND
-rating >= get_min_driver_rating()          # Policy، پیش‌فرض 4.00
+rating >= get_min_driver_rating()
 AND
-distance >= get_min_trip_distance_meters() # Policy، پیش‌فرض 500
+distance >= get_min_trip_distance_meters()
 AND
 driver has no other active intent
 ```
@@ -473,7 +506,13 @@ cancel_intent()
 get_active_intent_for_driver()
 ```
 
-**تغییر Policy Phase:** ثابت‌های `MIN_DRIVER_RATING` و `MIN_TRIP_DISTANCE_METERS` حذف شدند. مقدارها اکنون از `apps.policy.services.get_min_driver_rating()` و `get_min_trip_distance_meters()` خوانده می‌شوند. رفتار پیش‌فرض (بدون رکورد Policy در دیتابیس) دقیقاً همان قبل است.
+Policy values از:
+
+```text
+apps.policy.services
+```
+
+خوانده می‌شوند.
 
 ---
 
@@ -487,7 +526,7 @@ Driver Discount
 Auction Lifecycle
 Passenger Decision
 Daily Quota
-Policy Enforcement (زمان، منطقه، سقف تخفیف)
+Policy Enforcement
 ```
 
 Models:
@@ -513,75 +552,62 @@ CLOSED
 
 ## Auction Creation
 
-ارتباط:
-
-```text
-DriverIntent
-      │
-      │ 1:1
-      ▼
-Auction
-```
-
-`activate_intent()` باعث ایجاد Auction می‌شود.
-
-Flow به‌روزشده‌ی `create_auction()`:
-
 ```text
 Intent باید ACTIVE باشد
         ↓
 Intent نباید Auction قبلی داشته باشد
         ↓
-check_auction_allowed(driver_intent)     ← Policy: ساعت + منطقه + سقف تخفیف
+check_auction_allowed()
         ↓
 discount_percent <= policy.max_discount_percent
         ↓
-check_and_consume_daily_quota()          ← Policy: سهمیه روزانه
+check_and_consume_daily_quota()
         ↓
 Auction ساخته می‌شود
-    (discount_percent, time_window, region_rule ذخیره می‌شوند)
 ```
 
-**نکته مهم ترتیب:** بررسی Policy (ساعت/منطقه/سقف) **قبل از** مصرف سهمیه روزانه انجام می‌شود. یعنی اگر حراج به‌خاطر ساعت یا منطقه ممنوع رد شود، سهمیه‌ی راننده مصرف نمی‌شود.
+ترتیب مهم است:
+
+```text
+Policy Check
+      ↓
+Daily Quota
+```
+
+یعنی اگر Auction به‌خاطر Policy رد شود، سهمیه مصرف نمی‌شود.
 
 ---
 
 ## Driver Discount
 
-Driver خودش تخفیف را تعیین می‌کند:
+Driver خودش:
 
 ```text
 discount_percent
 ```
 
-حد فعلی:
+را تعیین می‌کند.
+
+سقف نهایی:
 
 ```text
-سقف نهایی = min(سقف سراسری از DiscountCap، سقف منطقه‌ای از RegionRule)
-پیش‌فرض سراسری در نبود DiscountCap فعال: 30٪
+min(
+    global DiscountCap,
+    regional RegionRule limit
+)
 ```
 
-Passenger نمی‌تواند این مقدار را تغییر دهد.
+Passenger نمی‌تواند تخفیف را تغییر دهد.
 
 ---
 
 # 10. AuctionOffer
 
-AuctionOffer نشان‌دهنده تصمیم Passenger است.
+AuctionOffer نشان‌دهنده تصمیم Passenger است:
 
 ```text
 ACCEPTED
 REJECTED
-```
-
-Flow:
-
-```text
-Passenger
-   │
-   ├── Accept
-   │
-   └── Reject
 ```
 
 Passenger قیمت پیشنهاد نمی‌دهد.
@@ -603,43 +629,55 @@ reject_auction()
 get_active_auctions()
 ```
 
-**تغییر Policy Phase:** ثابت‌های `MAX_DISCOUNT_PERCENT`، `DEFAULT_AUCTION_DURATION_MINUTES`، `DEFAULT_DAILY_QUOTA` حذف شدند و از `apps.policy.services` خوانده می‌شوند (`check_auction_allowed()`، `get_default_auction_duration_minutes()`، `get_daily_auction_quota()`).
+Policy values از `apps.policy.services` خوانده می‌شوند.
+
+⚠️ **`expire_due_auctions()` هنوز به‌صورت خودکار (Cron/Celery Beat) صدا زده نمی‌شود.** تا قبل از تکمیل Celery، Auctionهای منقضی‌شده فقط با اجرای دستی همین تابع `EXPIRED` می‌شوند. این اولین کاری است که فردا (بخش Celery) باید حل شود.
 
 ---
 
-## Important Internal Connection
+## Important Accept Behavior
 
-Matching مستقیماً Auction Model را مدیریت نمی‌کند.
-
-Matching از:
-
-```python
-get_active_auctions()
-```
-
-استفاده می‌کند.
-
-بنابراین:
+در Accept:
 
 ```text
-Matching
-   ↓
-Auction Service
-   ↓
-Active Auctions
+PassengerRequest
+        ↓
+MATCHED
+        ↓
+AuctionOffer ACCEPTED
+        ↓
+PassengerRequest ACCEPTED
+        ↓
+Trip Created
+        ↓
+Auction CLOSED
 ```
+
+`AuctionOffer` اکنون به `PassengerRequest` مرتبط است:
+
+```text
+AuctionOffer
+    ↓
+passenger_request
+    ↓
+PassengerRequest
+```
+
+این ارتباط برای حفظ Lifecycle درخواست Passenger ضروری است.
 
 ---
 
 # 12. DailyQuota
 
-هر Driver تعداد محدودی Auction روزانه دارد.
+مقدار پیش‌فرض:
 
 ```text
-مقدار پیش‌فرض: 3 (از PolicySetting: daily_auction_quota)
+3
 ```
 
-⚠️ **نکته:** `DailyQuota.max_auctions` فقط در لحظه‌ی ساخت رکورد روزانه (اولین Auction آن راننده در آن روز) از Policy خوانده می‌شود. اگر مدیر سیستم مقدار Policy را وسط روز تغییر دهد، رکوردهای `DailyQuota` همان روز به‌صورت خودکار به‌روز نمی‌شوند. اگر رفتار Real-time لازم شد، باید جداگانه بررسی شود.
+و از Policy خوانده می‌شود.
+
+⚠️ `DailyQuota.max_auctions` در لحظه ایجاد رکورد روزانه از Policy گرفته می‌شود. تغییر Policy در وسط روز، رکورد موجود همان روز را به‌صورت خودکار تغییر نمی‌دهد.
 
 ---
 
@@ -665,21 +703,24 @@ PassengerRequest
 
 # 14. PassengerRequest
 
-Status:
+Status فعلی:
 
 ```text
 PENDING
 MATCHED
 ACCEPTED
+COMPLETED
 REJECTED
 NO_MATCH
 CANCELLED
 ```
 
-PassengerRequest یعنی:
+نکته مهم:
 
 ```text
-Passenger is looking for a suitable trip.
+PassengerRequest
+=
+درخواست Passenger برای پیدا کردن سفر
 ```
 
 در حالی که:
@@ -687,44 +728,117 @@ Passenger is looking for a suitable trip.
 ```text
 Trip
 =
-An actual accepted journey.
+سفر واقعی ایجادشده بعد از Accept
 ```
 
 این دو نباید با هم یکی شوند.
 
 ---
 
-# 15. Passenger Request Flow
+# 15. Passenger Request Lifecycle
+
+Flow:
 
 ```text
-Passenger
-   ↓
-POST /api/matching/request/
-   ↓
-PassengerRequest
-   ↓
 PENDING
    ↓
-find_best_match()
-   ↓
 MATCHED
+   ↓
+ACCEPTED
+   ↓
+COMPLETED
 ```
 
-اگر Match پیدا نشود:
+یا:
 
 ```text
+PENDING / MATCHED
+   ↓
+REJECTED
+```
+
+یا:
+
+```text
+PENDING / MATCHED
+   ↓
 NO_MATCH
 ```
 
-اگر Passenger درخواست را لغو کند:
+یا:
 
 ```text
+PENDING / MATCHED
+   ↓
 CANCELLED
 ```
 
+بعد از:
+
+```text
+COMPLETED
+```
+
+Passenger می‌تواند Request جدید ایجاد کند.
+
 ---
 
-# 16. Matching Algorithm
+## Active Request Rule
+
+وضعیت‌های Active:
+
+```text
+PENDING
+MATCHED
+ACCEPTED
+```
+
+بنابراین Passenger نمی‌تواند هم‌زمان چند Request فعال داشته باشد.
+
+اما:
+
+```text
+COMPLETED
+REJECTED
+NO_MATCH
+CANCELLED
+```
+
+دیگر Active محسوب نمی‌شوند.
+
+---
+
+# 16. PassengerRequest ↔ AuctionOffer
+
+این اتصال اکنون در Model وجود دارد:
+
+```python
+AuctionOffer.passenger_request
+```
+
+به‌صورت:
+
+```text
+OneToOneField
+```
+
+است.
+
+در `accept_auction()`:
+
+```text
+MATCHED PassengerRequest
+        ↓
+AuctionOffer
+        ↓
+PassengerRequest → ACCEPTED
+```
+
+این اتصال برای جلوگیری از گم‌شدن Lifecycle درخواست ضروری است.
+
+---
+
+# 17. Matching Algorithm
 
 Matching از:
 
@@ -751,7 +865,7 @@ Destination
 
 ## Compatibility Score
 
-وزن فعلی (پیش‌فرض؛ از Policy قابل تنظیم):
+وزن پیش‌فرض:
 
 ```text
 Origin      = 40%
@@ -761,83 +875,18 @@ Destination = 60%
 حداقل Score:
 
 ```text
-MIN_ACCEPTABLE_SCORE = 0.5   (پیش‌فرض؛ از Policy قابل تنظیم)
+0.5
 ```
 
-**تغییر Policy Phase:** `find_best_match()` پارامترهای Matching (آستانه فاصله مبدأ/مقصد، حداقل Score، وزن‌ها) را **یک‌بار در ابتدای هر درخواست** از `apps.policy.services.get_matching_params()` می‌خواند و همان شیء را به `route_overlap()` و `compatibility_score()` پاس می‌دهد — یعنی به‌ازای هر Auction یک Query جدا به Policy زده نمی‌شود.
+هر دو مقدار از Policy قابل تنظیم هستند.
 
----
-
-## Matching Responsibility
-
-Matching فقط Match پیدا می‌کند.
-
-تصمیم Passenger در Matching انجام نمی‌شود.
+`find_best_match()` پارامترهای Matching را یک‌بار برای هر Passenger Request از:
 
 ```text
-Matching
-    ↓
-Find Auction
-    ↓
-Passenger
-    ↓
-Accept / Reject
-    ↓
-Auction Service
+get_matching_params()
 ```
 
----
-
-# 17. Passenger Active Request Rule
-
-هر Passenger در هر لحظه فقط باید یک Request فعال داشته باشد.
-
-وضعیت‌های فعال:
-
-```text
-PENDING
-MATCHED
-ACCEPTED
-```
-
-بنابراین:
-
-```text
-Passenger
-   ↓
-Request #1
-   ↓
-Still Active
-   ↓
-Request #2
-   ❌
-```
-
-اما پس از تعیین تکلیف:
-
-```text
-REJECTED
-NO_MATCH
-CANCELLED
-```
-
-می‌تواند Request جدید ایجاد کند.
-
-برای `ACCEPTED`، Lifecycle باید با Trip هماهنگ باشد:
-
-```text
-Request
-   ↓
-ACCEPTED
-   ↓
-Trip
-   ↓
-Trip COMPLETED
-   ↓
-Passenger can request again
-```
-
-این بخش باید در ادامه توسعه Trip/Passenger lifecycle با دقت حفظ شود.
+می‌گیرد و همان پارامترها را به توابع Matching می‌دهد.
 
 ---
 
@@ -857,13 +906,22 @@ POST /api/matching/admin/list/
 POST /api/matching/admin/accepted/
 ```
 
+Admin endpointهای لیستی باید قرارداد Pagination استاندارد پروژه را رعایت کنند:
+
+```json
+{
+    "page": 1,
+    "page_size": 20
+}
+```
+
 ---
 
 # 19. Trip
 
 ## وضعیت: COMPLETE ✅
 
-Trip در پروژه پیاده‌سازی شده و Flow اصلی آن تست شده است. Policy Phase هیچ تغییری در Trip اعمال نکرد.
+Trip در پروژه پیاده‌سازی و Flow اصلی آن تست شده است.
 
 مسئول:
 
@@ -877,6 +935,8 @@ TripPassenger
 Trip Lifecycle
 ↓
 Trip Completion
+↓
+Fare / Settlement / Safety
 ```
 
 ---
@@ -891,6 +951,22 @@ ONGOING
 COMPLETED
 CANCELLED
 ```
+
+Trip شامل:
+
+```text
+driver
+auction
+route_polyline
+final_fare
+status
+started_at
+ended_at
+created_at
+updated_at
+```
+
+`final_fare` مبلغ نهایی توافق‌شده سفر و بر اساس **Toman** ذخیره می‌شود.
 
 ---
 
@@ -921,7 +997,7 @@ Passenger
 
 # 22. Auction → Trip Connection
 
-مهم‌ترین اتصال فعلی سیستم:
+مهم‌ترین اتصال فعلی:
 
 ```text
 AuctionOffer
@@ -936,10 +1012,6 @@ TripPassenger
       ↓
 Auction CLOSED
 ```
-
-یعنی Accept کردن Auction فقط یک رکورد Offer نمی‌سازد.
-
-بلکه باعث ایجاد Trip واقعی نیز می‌شود.
 
 ---
 
@@ -963,8 +1035,6 @@ POST /api/trip/start/
 POST /api/trip/complete/
 ```
 
-هیچ IDای در URL استفاده نمی‌شود.
-
 ---
 
 # 25. Trip Start
@@ -974,10 +1044,6 @@ Driver:
 ```text
 POST /api/trip/start/
 ```
-
-را ارسال می‌کند.
-
-سیستم Trip مربوط به Driver را پیدا می‌کند.
 
 Flow:
 
@@ -996,8 +1062,6 @@ Driver:
 ```text
 POST /api/trip/complete/
 ```
-
-را ارسال می‌کند.
 
 Flow:
 
@@ -1019,7 +1083,17 @@ DriverIntent
 COMPLETED
 ```
 
-این ارتباط باید حفظ شود.
+هم‌زمان PassengerRequestهای واقعاً متصل به Passengerهای Trip نیز:
+
+```text
+ACCEPTED
+   ↓
+COMPLETED
+```
+
+می‌شوند.
+
+این تغییر برای آزاد شدن Passenger جهت ایجاد Request جدید ضروری است.
 
 ---
 
@@ -1040,11 +1114,11 @@ Lock Destination
     ↓
 LOCKED
     ↓
-Eligibility (Policy: rating, distance)
+Eligibility (Policy)
     ↓
 ACTIVE
     ↓
-Policy Check (ساعت/منطقه/سقف تخفیف)
+Policy Check
     ↓
 Auction Created
     ↓
@@ -1066,7 +1140,7 @@ PassengerRequest
     ↓
 PENDING
     ↓
-Matching (Policy: thresholds/weights)
+Matching
     ↓
 get_active_auctions()
     ↓
@@ -1107,6 +1181,8 @@ ACTIVE
 
 باقی بماند.
 
+PassengerRequest نیز در این حالت به `ACCEPTED` تغییر نمی‌کند.
+
 ---
 
 # 30. End-to-End Scenario #4
@@ -1121,6 +1197,10 @@ Accept
 POST /api/auction/accept/
     ↓
 AuctionOffer
+    ↓
+ACCEPTED
+    ↓
+PassengerRequest
     ↓
 ACCEPTED
     ↓
@@ -1164,438 +1244,476 @@ POST /api/trip/complete/
    ↓
 Trip COMPLETED
    ↓
+PassengerRequest COMPLETED
+   ↓
 Intent COMPLETED
 ```
 
 ---
 
-# 33. Complete System Scenario
+# 33. Settlement
 
-سناریوی کامل:
+## وضعیت: MVP COMPLETE ✅
+
+Settlement و Payment پیاده‌سازی شده‌اند.
+
+مسئول:
 
 ```text
-                    DRIVER
-                       │
-                       ▼
-                 Create Intent
-                       │
-                       ▼
-                    PENDING
-                       │
-                       ▼
-                 Lock Destination
-                       │
-                       ▼
-                    LOCKED
-                       │
-                       ▼
-                  Eligibility (Policy)
-                  ├─ Verified
-                  └─ Rating >= min (Policy)
-                       │
-                       ▼
-                    ACTIVE
-                       │
-                       ▼
-              Policy Check (Time/Region/Cap)
-                       │
-                       ▼
-                    AUCTION
-                       │
-                       │
-                       │
-                       ▼
-                    MATCHING (Policy params)
-                       ▲
-                       │
-                Passenger Request
-                       │
-                       ▼
-                    MATCHED
-                       │
-                ┌──────┴──────┐
-                ▼             ▼
-             REJECT         ACCEPT
-                              │
-                              ▼
-                         AuctionOffer
-                           ACCEPTED
-                              │
-                              ▼
-                             TRIP
-                              │
-                           PENDING
-                              │
-                              ▼
-                           ONGOING
-                              │
-                              ▼
-                          COMPLETED
-                              │
-                              ├────► Intent COMPLETED
-                              ├────► Trust
-                              ├────► Settlement
-                              ├────► Safety
-                              └────► Anomaly
+Fare Calculation
+Payment
+Payment Status
+Settlement
+ZarinPal Integration
 ```
 
 ---
 
-# 34. How Apps Communicate
+# 34. Fare Calculation
 
-این بخش برای Agent بعدی بسیار مهم است.
-
-## Accounts → Intent
-
-Intent از User مربوط به Driver استفاده می‌کند.
+کرایه بر اساس:
 
 ```text
-accounts.User
-      ↓
-DriverIntent.driver
+Trip Distance
+×
+Fare Per Kilometer
 ```
 
-Eligibility نیز از:
+و سپس تخفیف Driver اعمال می‌شود.
+
+فرمول:
 
 ```text
-User.is_phone_verified
-DriverProfile.rating
+base_fare = distance_km × fare_per_km
+
+final_fare =
+    base_fare × (1 - discount_percent / 100)
+```
+
+`final_fare` هنگام ایجاد Trip ذخیره می‌شود.
+
+بنابراین تغییر Policy در آینده باعث تغییر مبلغ سفر قبلی نمی‌شود.
+
+---
+
+# 35. Money Unit
+
+واحد داخلی HAMSUO:
+
+```text
+Toman
+```
+
+است.
+
+بنابراین:
+
+```text
+Trip.final_fare
+Payment.amount
+Settlement.amount
+```
+
+بر حسب Toman هستند.
+
+فقط هنگام ارسال مبلغ به ZarinPal:
+
+```text
+Toman × 10 = Rial
+```
+
+انجام می‌شود.
+
+---
+
+# 36. Payment
+
+Model:
+
+```text
+Payment
+```
+
+وضعیت‌ها:
+
+```text
+PENDING
+PAID
+FAILED
+```
+
+روش‌ها:
+
+```text
+WALLET
+CARD
+CASH
+```
+
+اطلاعات مهم:
+
+```text
+amount
+method
+status
+paid_at
+authority
+ref_id
+```
+
+---
+
+# 37. ZarinPal
+
+Sandbox فعال است.
+
+تنظیمات:
+
+```text
+ZARINPAL_MERCHANT_ID
+ZARINPAL_SANDBOX=true
+```
+
+Flow:
+
+```text
+Trip
+ ↓
+Create Payment
+ ↓
+Amount Toman
+ ↓
+Convert to Rial
+ ↓
+ZarinPal Request
+ ↓
+Authority
+ ↓
+StartPay
+ ↓
+Callback
+ ↓
+Verify
+ ↓
+Payment PAID
+ ↓
+Settlement SETTLED
+```
+
+Sandbox Payment به‌صورت End-to-End تست شده و Verify موفق بوده است.
+
+---
+
+# 38. Payment API
+
+API فعلی:
+
+```text
+POST /api/settlement/trips/<trip_id>/payment/
+```
+
+Body درخواستی Payment:
+
+```text
+method
+```
+
+و مبلغ از:
+
+```text
+trip.final_fare
+```
+
+گرفته می‌شود.
+
+مبلغ نباید از Frontend به‌عنوان Source of Truth پذیرفته شود.
+
+---
+
+# 39. Settlement
+
+`Settlement` رابطه OneToOne با Trip دارد.
+
+Status:
+
+```text
+PENDING
+SETTLED
+REFUNDED
+PARTIALLY_REFUNDED
+```
+
+Payment بعد از موفقیت به Settlement متصل می‌شود.
+
+---
+
+# 40. Safety
+
+## وضعیت: MVP COMPLETE ✅
+
+Safety MVP روی Trip موجود پیاده‌سازی شده است.
+
+هدف فعلی:
+
+```text
+Trip
+  ↓
+Passenger
+  ↓
+امنیت سفر
+  ↓
+SOS
+  ↓
+Admin
+  ↓
+مشاهده اطلاعات سفر
+  ↓
+تماس با Passenger / Driver
+```
+
+---
+
+# 41. Safety Models
+
+مدل‌های موجود:
+
+```text
+LiveTrackingSession
+SafetyAlert
+SOSEvent
+```
+
+در MVP فعلی تمرکز اصلی روی:
+
+```text
+SOSEvent
+```
+
+است.
+
+---
+
+# 42. SOSEvent
+
+برای Eventهای امنیتی که توسط کاربر فعال می‌شوند استفاده می‌شود.
+
+Fields اصلی:
+
+```text
+trip
+triggered_by_user
+triggered_by_role
+location
+status
+note
+resolved_at
+created_at
+```
+
+Triggered By:
+
+```text
+DRIVER
+PASSENGER
+```
+
+Status:
+
+```text
+ACTIVE
+ACKNOWLEDGED
+RESOLVED
+FALSE_ALARM
+```
+
+---
+
+# 43. Safety Flow
+
+Passenger در Trip:
+
+```text
+امنیت سفر
+     ↓
+POST /api/safety/sos/
+     ↓
+SOSEvent
+     ↓
+ACTIVE
+     ↓
+Admin
+     ↓
+مشاهده Trip
+     ↓
+مشاهده Passenger
+     ↓
+مشاهده Driver
+     ↓
+تماس تلفنی
+     ↓
+Resolve
+```
+
+---
+
+# 44. Activate SOS
+
+API:
+
+```text
+POST /api/safety/sos/
+```
+
+Body:
+
+```json
+{
+    "trip_id": "UUID",
+    "note": "لطفاً با من تماس بگیرید.",
+    "location": {
+        "type": "Point",
+        "coordinates": [
+            51.3890,
+            35.6892
+        ]
+    }
+}
+```
+
+`location` اختیاری است.
+
+فرمت:
+
+```text
+[longitude, latitude]
+```
+
+است.
+
+تبدیل GeoJSON به:
+
+```text
+django.contrib.gis.geos.Point
+```
+
+در Service انجام می‌شود.
+
+---
+
+# 45. Safety Service
+
+توابع اصلی:
+
+```text
+activate_sos()
+resolve_sos()
+```
+
+`activate_sos()`:
+
+```text
+Trip Lock
+   ↓
+Trip Status Validation
+   ↓
+Passenger Membership Validation
+   ↓
+Check Existing Active SOS
+   ↓
+Create SOSEvent
+```
+
+اگر Passenger برای همان Trip قبلاً SOS فعال داشته باشد، رکورد جدید ساخته نمی‌شود.
+
+---
+
+# 46. Safety Serializer
+
+`SOSEventSerializer` اطلاعات موردنیاز Frontend/Admin را ارائه می‌دهد.
+
+شامل اطلاعاتی مانند:
+
+```text
+id
+trip
+triggered_by_user
+triggered_by_role
+location
+status
+note
+passenger_name
+passenger_phone
+driver_name
+driver_phone
+resolved_at
+created_at
+```
+
+User model از:
+
+```text
+full_name
+phone_number
 ```
 
 استفاده می‌کند.
 
 ---
 
-## Policy → Intent / Auction / Matching
+# 47. Safety Admin API
 
-این ارتباط در Policy Phase اضافه شد و برای Agent بعدی حیاتی است:
+لیست Admin:
 
 ```text
-apps.policy.services
-      │
-      ├──► intent.services   (get_min_driver_rating, get_min_trip_distance_meters)
-      ├──► auction.services  (check_auction_allowed, get_default_auction_duration_minutes,
-      │                        get_daily_auction_quota)
-      └──► matching.services (get_matching_params)
+POST /api/safety/admin/sos/list/
 ```
 
-**هیچ‌کدام از این سه اپ دیگر ثابت Hardcode برای قوانین Business ندارند.** اگر ثابت جدیدی لازم شد (مثلاً برای Safety یا Settlement)، باید طبق همین الگو به `apps/policy/defaults.py` و `apps/policy/services.py` اضافه شود، نه در خود اپ.
+Body:
 
-`policy` هیچ Importی از `intent` / `auction` / `matching` ندارد — جهت وابستگی یک‌طرفه است.
-
----
-
-## Intent → Auction
-
-وقتی Intent فعال می‌شود:
-
-```text
-intent.services.activate_intent()
-      ↓
-auction.services.create_auction()
-      ↓ (داخل create_auction)
-policy.services.check_auction_allowed()
+```json
+{
+    "page": 1,
+    "page_size": 20
+}
 ```
 
-رابطه:
+Response شامل:
 
 ```text
-DriverIntent 1 ─── 1 Auction
+page
+page_size
+total
+results
 ```
 
----
+است.
 
-## Auction → Matching
-
-Matching Auction جدید نمی‌سازد.
-
-فقط:
+Resolve:
 
 ```text
-matching
-   ↓
-get_active_auctions()
+POST /api/safety/admin/sos/resolve/
 ```
 
-را صدا می‌زند.
+Body:
 
-سپس:
-
-```text
-Auction
-   ↓
-DriverIntent
-   ↓
-Route
+```json
+{
+    "sos_id": "UUID"
+}
 ```
 
-را برای Matching استفاده می‌کند.
+تمام endpointهای لیستی Admin باید قرارداد Pagination زیر را رعایت کنند:
 
----
-
-## Matching → Auction
-
-Matching Match را پیدا می‌کند.
-
-اما Accept / Reject را انجام نمی‌دهد.
-
-```text
-Matching
-   ↓
-matched Auction
-   ↓
-Passenger
-   ↓
-Auction API
-   ↓
-Auction Service
+```json
+{
+    "page": 1,
+    "page_size": 20
+}
 ```
 
 ---
 
-## Auction → Trip
-
-بعد از Accept:
-
-```text
-accept_auction()
-      ↓
-AuctionOffer ACCEPTED
-      ↓
-create_trip_from_accepted_offer()
-      ↓
-Trip
-```
-
----
-
-## Trip → Intent
-
-بعد از Complete:
-
-```text
-complete_trip()
-      ↓
-complete_intent()
-      ↓
-Intent COMPLETED
-```
-
----
-
-## Trip → Future Systems
-
-بعد از تکمیل Trip، داده‌های Trip در آینده وارد:
-
-```text
-Trust
-Settlement
-Anomaly
-```
-
-می‌شوند.
-
----
-
-# 35. Dependency Flow
-
-Dependency اصلی فعلی:
-
-```text
-                    accounts
-                       │
-          ┌────────────┴────────────┐
-          ▼                         ▼
-       intent                    matching
-          │                         │
-          ▼                         │
-       auction ◄────────────────────┘
-          │
-          ▼
-         trip
-          │
-     ┌────┼───────────┐
-     ▼    ▼           ▼
-   trust safety   settlement
-     │      │          │
-     └──────┴──────────┘
-              │
-              ▼
-           anomaly
-
-policy (بدون وابستگی به بالا؛ intent/auction/matching از policy می‌خوانند)
-```
-
-این دیاگرام Conceptual است؛ import dependency واقعی هر فایل باید قبل از تغییر بررسی شود.
-
----
-
-# 36. Policy
-
-## وضعیت: 🟢 Core Complete (Admin API Pending)
-
-Policy از حالت Initial Infrastructure خارج شد و اکنون **تنها منبع تعریف قوانین Business** در کل پروژه است. تمام ثابت‌های Hardcode قبلی حذف و به Policy منتقل شدند.
-
----
-
-## 36.1 Models
-
-### PolicySetting
-
-مقدارهای عددی ساده و قابل تنظیم:
-
-```text
-key    : یکی از کلیدهای apps/policy/defaults.py (SETTING_SPECS)
-value  : Decimal
-is_active : Boolean
-```
-
-کلیدهای فعلی:
-
-```text
-min_driver_rating                       (پیش‌فرض 4.00)
-daily_auction_quota                     (پیش‌فرض 3)
-default_auction_duration_minutes        (پیش‌فرض 10)
-min_trip_distance_meters                (پیش‌فرض 500)
-max_origin_distance_meters              (پیش‌فرض 5000)
-max_destination_distance_meters         (پیش‌فرض 5000)
-min_acceptable_score                    (پیش‌فرض 0.5)
-origin_score_weight                     (پیش‌فرض 0.4)
-destination_score_weight                (پیش‌فرض 0.6)
-```
-
-اگر رکورد فعالی برای یک کلید نباشد، مقدار پیش‌فرض همان (`defaults.py`) استفاده می‌شود — یعنی با دیتابیس Policy خالی، رفتار سیستم دقیقاً مثل قبل از Policy Phase است.
-
-### TimeWindow
-
-بازه‌ی زمانی روزانه:
-
-```text
-rule_type     : ALLOWED | BLOCKED
-start_time / end_time  (می‌تواند از نیمه‌شب رد شود، مثلاً 22:00–02:00)
-days_of_week  : لیست 0..6 (خالی = همه روزها)
-region_rule   : FK اختیاری به RegionRule (خالی = قانون سراسری)
-is_active
-```
-
-قوانین ارزیابی:
-
-```text
-BLOCKED همیشه بر ALLOWED غلبه دارد.
-اگر حداقل یک ALLOWED فعال (سراسری یا همان منطقه) وجود داشته باشد،
-    فقط داخل یکی از آن بازه‌ها مجاز است (Whitelist).
-اگر هیچ ALLOWED ای نباشد و BLOCKED هم رد نکرده باشد → مجاز.
-```
-
-### RegionRule
-
-```text
-status  : FREE | LIMITED | BLOCKED
-max_discount_percent : فقط برای LIMITED
-boundary : GeoJSON (Polygon یا MultiPolygon)، مختصات [lng, lat]
-           (فعلاً JSONField؛ در آینده قابل ارتقا به GIS PolygonField)
-is_active
-```
-
-بررسی «داخل منطقه بودن» با Ray Casting در `apps/policy/geo.py` انجام می‌شود (بدون وابستگی به PostGIS). راننده اگر **مبدأ یا مقصد** Intent‌اش داخل یک منطقه باشد، مشمول قانون آن منطقه است.
-
-### DiscountCap
-
-```text
-max_percent, is_active
-```
-
-سقف سراسری. اگر چند رکورد فعال باشد، کمترین مقدار اعمال می‌شود.
-
----
-
-## 36.2 Services (`apps/policy/services.py`)
-
-```text
-get_setting(key)                       → مقدار فعال یا پیش‌فرض
-get_min_driver_rating()
-get_daily_auction_quota()
-get_default_auction_duration_minutes()
-get_min_trip_distance_meters()
-get_max_origin_distance_meters()
-get_max_destination_distance_meters()
-get_min_acceptable_score()
-get_score_weights()                    → (origin, destination) نرمال‌شده به مجموع 1
-get_global_discount_cap()              → کمترین DiscountCap فعال یا پیش‌فرض
-get_matching_params()                  → MatchingParams (یک‌بار برای هر Matching Request)
-check_auction_allowed(driver_intent, at=None)
-    → AuctionPolicyDecision(max_discount_percent, time_window, region_rule)
-    → در نقض قوانین: EligibilityError
-```
-
-`check_auction_allowed()` منطق اصلی Policy است: اول بازه‌های زمانی سراسری، بعد منطقه‌هایی که مبدأ/مقصد راننده داخلشان است (BLOCKED → رد، بازه‌ی همان منطقه → مثل قانون سراسری، LIMITED → سقف منطقه) و در نهایت سقف تخفیف نهایی را برمی‌گرداند.
-
----
-
-## 36.3 Admin و Seed
-
-- تمام مدل‌ها در `apps/policy/admin.py` ثبت شده‌اند (`TimeWindow` به‌صورت Inline زیر `RegionRule`).
-- دستور مدیریتی `python manage.py seed_policy` مقدارهای پیش‌فرض `PolicySetting` و یک `DiscountCap` سراسری می‌سازد؛ Idempotent است و رکورد موجود را دست نمی‌زند.
-- **مدیر سیستم فعلاً از همین ادمین جنگو، ساعت‌ها و منطقه‌ها را دستی تنظیم می‌کند.** تشخیص خودکار مناطق شلوغ در فاز بعدی (احتمالاً همراه `anomaly` یا یک ماژول جدا) اضافه می‌شود؛ الان پیاده نشده.
-
----
-
-## 36.4 Exact Next Step — Policy Admin API
-
-**این قدم بعدی است، قبل از Safety.**
-
-هدف: یک API برای مدیریت `PolicySetting` / `TimeWindow` / `RegionRule` / `DiscountCap` که فقط `IsAdmin` به آن دسترسی دارد، طبق Rule 2 (بدون ID در URL).
-
-نکات طراحی:
-- چون این مدل‌ها معمولاً چندتایی هستند (چند TimeWindow، چند RegionRule)، برای عملیات روی یک رکورد خاص باید از یک شناسه‌ی معنادار در Body استفاده شود (نه ID در URL) — مثلاً `key` برای PolicySetting، یا یک UUID/slug که در Body پاس داده می‌شود. الگوی دقیق باید قبل از پیاده‌سازی با کاربر تأیید شود، چون هیچ نمونه‌ی مشابهی (لیست چندتایی با ویرایش تکی) در بقیه‌ی پروژه با همین قانون وجود ندارد.
-- مسیرهای پیشنهادی (نمونه، نه قطعی):
-  ```text
-  GET  /api/policy/settings/
-  POST /api/policy/settings/update/
-  GET  /api/policy/regions/
-  POST /api/policy/regions/create/
-  POST /api/policy/regions/update/
-  POST /api/policy/time-windows/create/
-  ...
-  ```
-- Serializer باید همان Validationهای موجود در `models.py` (`clean()`) و `geo.validate_boundary()` را رعایت کند.
-- قبل از پیاده‌سازی، `apps/policy/models.py` و `apps/policy/services.py` (همین نسخه) باید مطالعه شوند — این‌ها منبع Truth هستند.
-
-بعد از این API، طبق Roadmap (بخش ۴۸)، نوبت `Safety` است.
-
----
-
-# 37. Safety
-
-وضعیت:
-
-```text
-⏳ بعد از Policy Admin API
-```
-
-هدف:
-
-```text
-Trip
-  ↓
-Safety
-```
-
-قابلیت‌های آینده:
-
-```text
-Live Location
-Trip Tracking
-SOS
-Safety Alerts
-Emergency Events
-```
-
-قبل از شروع، طبق بخش ۴۷، فایل‌های `apps/trip/` باید بررسی شوند تا مشخص شود Safety به کدام state/eventهای Trip متصل می‌شود.
-
----
-
-# 38. Trust
+# 48. Trust
 
 وضعیت:
 
@@ -1623,39 +1741,17 @@ Trust
 DriverProfile.rating
 ```
 
----
-
-# 39. Settlement
-
-وضعیت:
+Policy اکنون از Rating استفاده می‌کند؛ بنابراین وقتی Trust پیاده شود، باید سازگاری آن با:
 
 ```text
-⏳
+get_min_driver_rating()
 ```
 
-مسئول:
-
-```text
-Fare
-Discount
-Financial Settlement
-```
-
-Flow:
-
-```text
-Trip Completed
-      ↓
-Calculate Fare
-      ↓
-Apply Discount
-      ↓
-Settlement
-```
+حفظ شود.
 
 ---
 
-# 40. Anomaly
+# 49. Anomaly
 
 وضعیت:
 
@@ -1672,16 +1768,18 @@ Driver Behavior
 Trip Behavior
 ```
 
-برای تشخیص رفتار غیرعادی. **تشخیص خودکار مناطق/ساعات شلوغ برای Policy** (بخش ۳۶.۳) احتمالاً به این اپ مرتبط خواهد بود.
+برای تشخیص رفتار غیرعادی.
+
+تشخیص خودکار مناطق یا ساعات شلوغ فعلاً پیاده نشده است.
 
 ---
 
-# 41. Realtime
+# 50. Realtime
 
 وضعیت:
 
 ```text
-⏳
+⏳ فردا شروع می‌شود
 ```
 
 Infrastructure:
@@ -1701,29 +1799,608 @@ Auction Updates
 Safety Events
 ```
 
+نکته برای شروع فردا: اول باید مشخص شود کدام رویدادها واقعاً نیاز به Push دارند (حداقل: وضعیت Intent/Auction برای Driver، وضعیت PassengerRequest برای Passenger، SOS برای Admin) تا Channel Layer فقط برای همین‌ها طراحی شود، نه یک لایه‌ی عمومی بیش‌ازحد پیچیده.
+
 ---
 
-# 42. Celery
+# 51. Celery
 
 وضعیت:
 
 ```text
-⏳
+⏳ فردا شروع می‌شود
 ```
 
-کارهای Background:
+کارهای Background آینده:
 
 ```text
-Auction Expiration
+Auction Expiration   ← اولویت اول (بخش ۱۱ را ببین)
 Notifications
 Periodic Checks
 Anomaly Detection
 Async Processing
 ```
 
+اولین Task پیشنهادی: یک Periodic Task که هر چند ثانیه `apps.auction.services.expire_due_auctions()` را صدا بزند — این تابع از قبل آماده و تست‌شده است، فقط Trigger خودکار ندارد.
+
 ---
 
-# 43. Frontend
+# 52. Policy
+
+## وضعیت: COMPLETE ✅
+
+Policy اکنون منبع اصلی Business Ruleهای قابل تنظیم است.
+
+---
+
+## 52.1 PolicySetting
+
+کلیدهای فعلی:
+
+```text
+min_driver_rating
+daily_auction_quota
+default_auction_duration_minutes
+min_trip_distance_meters
+max_origin_distance_meters
+max_destination_distance_meters
+min_acceptable_score
+origin_score_weight
+destination_score_weight
+fare_per_km
+```
+
+اگر رکورد فعال وجود نداشته باشد، مقدار پیش‌فرض `defaults.py` استفاده می‌شود.
+
+---
+
+## 52.2 TimeWindow
+
+```text
+rule_type
+start_time
+end_time
+days_of_week
+region_rule
+is_active
+```
+
+قوانین:
+
+```text
+BLOCKED > ALLOWED
+```
+
+و از Midnight Crossing نیز پشتیبانی می‌شود.
+
+مثال:
+
+```text
+22:00 → 02:00
+```
+
+---
+
+## 52.3 RegionRule
+
+```text
+status:
+    FREE
+    LIMITED
+    BLOCKED
+
+max_discount_percent
+boundary
+is_active
+```
+
+Boundary فعلاً:
+
+```text
+GeoJSON
+JSONField
+```
+
+است.
+
+بررسی منطقه با Ray Casting در:
+
+```text
+apps/policy/geo.py
+```
+
+انجام می‌شود.
+
+---
+
+## 52.4 DiscountCap
+
+سقف سراسری تخفیف.
+
+اگر چند رکورد فعال باشد:
+
+```text
+minimum active cap
+```
+
+اعمال می‌شود.
+
+---
+
+## 52.5 Policy Services
+
+توابع مهم:
+
+```text
+get_setting()
+get_min_driver_rating()
+get_daily_auction_quota()
+get_default_auction_duration_minutes()
+get_min_trip_distance_meters()
+get_max_origin_distance_meters()
+get_max_destination_distance_meters()
+get_min_acceptable_score()
+get_score_weights()
+get_fare_per_km()
+get_global_discount_cap()
+get_matching_params()
+check_auction_allowed()
+```
+
+---
+
+# 53. Policy Admin
+
+مدل‌های Policy از Django Admin قابل مدیریت هستند.
+
+API مدیریتی نیز باید:
+
+```text
+IsAdmin
+```
+
+را enforce کند.
+
+تمام APIهای لیستی Admin باید از Pagination قرارداد پروژه استفاده کنند:
+
+```json
+{
+    "page": 1,
+    "page_size": 20
+}
+```
+
+در صورت تغییر APIهای Policy، ابتدا این فایل‌ها بررسی شوند:
+
+```text
+apps/policy/models.py
+apps/policy/services.py
+apps/policy/defaults.py
+apps/policy/geo.py
+apps/policy/admin.py
+apps/policy/serializers.py
+apps/policy/views.py
+apps/policy/urls.py
+```
+
+---
+
+# 54. How Apps Communicate
+
+## Accounts → Intent
+
+```text
+accounts.User
+      ↓
+DriverIntent.driver
+```
+
+Eligibility:
+
+```text
+User.is_phone_verified
+DriverProfile.rating
+```
+
+---
+
+## Policy → Intent / Auction / Matching / Settlement
+
+```text
+apps.policy.services
+      │
+      ├──► intent
+      ├──► auction
+      ├──► matching
+      └──► settlement
+```
+
+Policy نباید به این Domain Appها وابستگی معکوس ایجاد کند.
+
+---
+
+## Intent → Auction
+
+```text
+activate_intent()
+      ↓
+create_auction()
+      ↓
+check_auction_allowed()
+```
+
+---
+
+## Auction → Matching
+
+Matching Auction جدید نمی‌سازد.
+
+```text
+matching
+   ↓
+get_active_auctions()
+```
+
+---
+
+## Matching → Auction
+
+Matching فقط Match را پیدا می‌کند.
+
+```text
+Matching
+   ↓
+matched Auction
+   ↓
+Passenger
+   ↓
+Auction API
+   ↓
+Auction Service
+```
+
+---
+
+## Auction → Trip
+
+```text
+accept_auction()
+      ↓
+AuctionOffer ACCEPTED
+      ↓
+PassengerRequest ACCEPTED
+      ↓
+create_trip_from_accepted_offer()
+      ↓
+Trip
+```
+
+---
+
+## Trip → Intent
+
+```text
+complete_trip()
+      ↓
+complete_intent()
+      ↓
+Intent COMPLETED
+```
+
+---
+
+## Trip → Settlement
+
+```text
+Trip
+ ↓
+final_fare
+ ↓
+Payment
+ ↓
+Settlement
+```
+
+---
+
+## Trip → Safety
+
+```text
+Trip
+ ↓
+SOSEvent
+ ↓
+Admin
+```
+
+---
+
+# 55. Dependency Flow
+
+Dependency مفهومی:
+
+```text
+                    accounts
+                       │
+          ┌────────────┴────────────┐
+          ▼                         ▼
+       intent                    matching
+          │                         │
+          ▼                         │
+       auction ◄────────────────────┘
+          │
+          ▼
+         trip
+      ┌────┼─────────────┐
+      ▼    ▼             ▼
+   safety settlement    trust
+                            │
+                            ▼
+                         anomaly
+```
+
+Policy:
+
+```text
+policy
+  ↓
+intent
+auction
+matching
+settlement
+```
+
+و Policy نباید به Domain Appهای مصرف‌کننده وابسته شود.
+
+این دیاگرام Conceptual است؛ قبل از تغییر معماری، import dependency واقعی فایل‌ها بررسی شود.
+
+---
+
+# 56. Admin API Pagination Contract
+
+تمام endpointهای **لیستی Admin** باید از این قرارداد استفاده کنند:
+
+Request:
+
+```json
+{
+    "page": 1,
+    "page_size": 20
+}
+```
+
+Response:
+
+```json
+{
+    "page": 1,
+    "page_size": 20,
+    "total": 100,
+    "results": []
+}
+```
+
+قوانین:
+
+```text
+page >= 1
+page_size >= 1
+```
+
+Pagination باید در Body باشد، نه Query Parameter.
+
+---
+
+# 57. Testing Status
+
+تست‌های مهم انجام شده‌اند.
+
+Intent:
+
+```text
+10 tests
+10 passed
+```
+
+Policy:
+
+```text
+34 tests
+34 passed
+```
+
+Policy coverage شامل:
+
+```text
+Geo
+Polygon
+MultiPolygon
+Feature
+Holes
+PolicySetting
+DiscountCap
+TimeWindow
+RegionRule
+Midnight Crossing
+Weekdays
+seed_policy
+```
+
+Trip Flow نیز تست شده است:
+
+```text
+Accepted AuctionOffer
+        ↓
+Trip
+        ↓
+TripPassenger
+        ↓
+Auction CLOSED
+```
+
+PassengerRequest lifecycle نیز تست شده:
+
+```text
+MATCHED
+   ↓
+ACCEPTED
+   ↓
+Trip COMPLETED
+   ↓
+COMPLETED
+   ↓
+New Request Allowed
+```
+
+ZarinPal Sandbox نیز End-to-End تست شده:
+
+```text
+Request
+ ↓
+Payment
+ ↓
+Callback
+ ↓
+Verify
+ ↓
+Success
+```
+
+Safety:
+
+```text
+SOS creation
+Location conversion
+Serializer response
+Admin listing
+Resolve
+```
+
+باید در Test Suite تثبیت و پوشش داده شود اگر هنوز Testهای رسمی آن اضافه نشده‌اند.
+
+---
+
+# 58. Known Technical Debt
+
+## 58.1 Auction closes after first Accept
+
+فعلاً:
+
+```text
+Auction
+   ↓
+first Passenger Accept
+   ↓
+Auction CLOSED
+```
+
+در حالی که Trip و TripPassenger قابلیت چند Passenger دارند.
+
+**این رفتار فعلاً عمداً تغییر داده نشده است.**
+
+تا زمانی که کاربر درخواست نکند:
+
+```text
+DO NOT CHANGE
+```
+
+---
+
+## 58.2 DailyQuota Policy Synchronization
+
+`DailyQuota.max_auctions` هنگام ایجاد رکورد روزانه از Policy گرفته می‌شود.
+
+تغییر Policy در وسط روز روی رکورد موجود همان روز اثر Real-time ندارد.
+
+---
+
+## 58.3 Region Boundary
+
+`RegionRule.boundary` فعلاً:
+
+```text
+JSONField + GeoJSON
+```
+
+است.
+
+در صورت افزایش تعداد Regionها یا نیاز به محاسبات GIS پیچیده‌تر، مهاجرت به:
+
+```text
+PostGIS PolygonField
+```
+
+قابل بررسی است.
+
+---
+
+## 58.4 Safety Tracking
+
+`LiveTrackingSession` و بخشی از Safety Infrastructure وجود دارند، اما Live Tracking / WebSocket هنوز Feature کامل محصول نیست. **این دقیقاً همان چیزی است که فردا با Realtime شروع می‌شود.**
+
+---
+
+## 58.5 Trust
+
+Rating فعلاً در DriverProfile وجود دارد، اما سیستم کامل Rating/Trust هنوز باید پیاده شود.
+
+---
+
+## 58.6 Anomaly
+
+Anomaly Detection هنوز پیاده نشده است.
+
+---
+
+## 58.7 Realtime / Celery — قدم بعدی (فردا)
+
+Channels/Redis و Celery Infrastructure هنوز وصل نشده‌اند. اولین اولویت‌ها:
+
+```text
+1. Celery Beat → expire_due_auctions() به‌صورت دوره‌ای
+2. Django Channels → وضعیت زنده Intent/Matching/SOS
+```
+
+قبل از شروع، `apps/auction/services.py` (برای Celery) و ساختار فعلی `realtime/` (اگر اسکلتی از قبل ساخته شده) باید بررسی شوند.
+
+---
+
+# 59. Intent Cancellation
+
+## وضعیت: پیاده‌سازی شده
+
+`cancel_intent()` Intent را از:
+
+```text
+PENDING
+LOCKED
+ACTIVE
+```
+
+به:
+
+```text
+CANCELLED
+```
+
+می‌برد.
+
+نکته:
+
+اگر Intent فعال باشد و Auction داشته باشد، هماهنگی کامل Auction Cancellation / Expiration و DailyQuota باید قبل از توسعه بیشتر این Flow بررسی شود.
+
+این بخش نباید بدون بررسی دوباره‌ی:
+
+```text
+apps/intent/services.py
+apps/auction/services.py
+```
+
+تغییر کند.
+
+---
+
+# 60. Frontend
 
 وضعیت:
 
@@ -1740,7 +2417,7 @@ Axios
 React Router
 ```
 
-ساختار فعلی:
+ساختار:
 
 ```text
 src/
@@ -1762,184 +2439,105 @@ src/
 └── utils/
 ```
 
-Frontend integration بعد از تثبیت Backend ادامه پیدا می‌کند.
+Frontend باید از APIهای فعلی استفاده کند و نباید Business Logic Backend را دوباره پیاده‌سازی کند.
 
 ---
 
-# 44. Testing Status
+# 61. Frontend Integration Priorities
 
-تا این مرحله:
-
-```text
-Intent
-Auction
-Matching
-Trip
-Policy   ← جدید
-```
-
-تست شده‌اند.
-
-Intent:
+ترتیب پیشنهادی:
 
 ```text
-10 tests
-10 passed
+1. Authentication
+2. JWT
+3. Axios API Client
+4. Routing
+5. Driver Flow
+6. Passenger Flow
+7. Auction
+8. Matching
+9. Trip
+10. Payment
+11. Safety
+12. Admin Panel
 ```
-
-Trip نیز Service Flow آن تست شده است.
-
-Auction → Trip نیز تست شده:
-
-```text
-Accepted AuctionOffer
-        ↓
-Trip created
-        ↓
-TripPassenger created
-        ↓
-Auction CLOSED
-```
-
-**Policy (جدید):**
-
-```text
-apps/policy/tests/test_services.py
-34 tests, 34 passed
-```
-
-پوشش: `point_in_boundary` / `validate_boundary` (Polygon، MultiPolygon، Feature، حفره)، PolicySetting (پیش‌فرض، override، رکورد غیرفعال، کلید نامعتبر، Validation)، DiscountCap (پیش‌فرض، کمترین فعال)، TimeWindow (بلاک، Whitelist، BLOCKED>ALLOWED، روزهای هفته، عبور از نیمه‌شب، Validation)، RegionRule (بلاک، غیرفعال، بدون boundary، سقف منطقه‌ای، کمترین سقف بین چند منطقه، Validation)، دستور `seed_policy` (Idempotent بودن).
-
-⚠️ روی دیتابیس PostGIS واقعی پروژه هنوز اجرا نشده — قبل از ادامه، `python manage.py test apps.policy apps.intent apps.auction apps.matching apps.trip` را روی محیط واقعی اجرا و نتیجه را تأیید کن.
 
 ---
 
-# 45. Known Technical Debt
+# 62. Full End-to-End Flow
 
-## 45.1 Auction closes after first Accept
-
-فعلاً:
+سناریوی کامل فعلی:
 
 ```text
-Auction
-   ↓
-first Passenger Accept
-   ↓
-Auction CLOSED
+                    DRIVER
+                       │
+                       ▼
+                 Create Intent
+                       │
+                       ▼
+                    PENDING
+                       │
+                       ▼
+                 Lock Destination
+                       │
+                       ▼
+                  Eligibility
+                       │
+                       ▼
+                    ACTIVE
+                       │
+                       ▼
+              Policy Check
+                       │
+                       ▼
+                    AUCTION
+                       │
+                       ▼
+                    MATCHING
+                       ▲
+                       │
+                Passenger Request
+                       │
+                       ▼
+                    MATCHED
+                       │
+                ┌──────┴──────┐
+                ▼             ▼
+             REJECT         ACCEPT
+                              │
+                              ▼
+                         AuctionOffer
+                           ACCEPTED
+                              │
+                              ▼
+                         PassengerRequest
+                           ACCEPTED
+                              │
+                              ▼
+                             TRIP
+                              │
+                    ┌─────────┼─────────┐
+                    ▼         ▼         ▼
+                 SAFETY    PAYMENT    Trip
+                              │
+                              ▼
+                         SETTLEMENT
+                              │
+                              ▼
+                           ONGOING
+                              │
+                              ▼
+                          COMPLETED
+                              │
+                    ┌─────────┼─────────┐
+                    ▼         ▼         ▼
+              Intent       Request    Trust
+             COMPLETED    COMPLETED
 ```
-
-در حالی که سند محصول (۲۱ صفحه‌ای) از ظرفیت چند-مسافره صحبت می‌کند و Trip قابلیت چند Passenger دارد.
-
-**کاربر تصمیم گرفته این ناسازگاری را خودش بعداً برطرف کند. تا اطلاع بعدی این بخش تغییر داده نشود.**
 
 ---
 
-## 45.2 PassengerRequest ↔ AuctionOffer
-
-در حال حاضر AuctionOffer مستقیماً PassengerRequest را reference نمی‌کند.
-
-قبل از تغییر Model باید Flow کامل بررسی شود.
-
----
-
-## 45.3 Matching Distance
-
-Distance calculation فعلی MVP است.
-
-در آینده می‌توان GIS calculation دقیق‌تری برای فاصله Point از Route/Segment اضافه کرد.
-
-فعلاً بدون نیاز واقعی تغییر نکند.
-
----
-
-## 45.4 DailyQuota غیر Real-time نسبت به Policy (جدید)
-
-`DailyQuota.max_auctions` فقط در لحظه‌ی ساخت رکورد روزانه از Policy خوانده می‌شود؛ تغییر Policy وسط روز روی رکوردهای همان روز اثر فوری ندارد (جزئیات در بخش ۱۲).
-
----
-
-## 45.5 Region Boundary به‌صورت JSONField (جدید)
-
-`RegionRule.boundary` فعلاً GeoJSON در یک `JSONField` است و بررسی «داخل منطقه بودن» با Ray Casting در Python انجام می‌شود (`apps/policy/geo.py`)، نه PostGIS. برای تعداد کم منطقه مشکلی ندارد؛ اگر تعداد/دقت منطقه‌ها زیاد شد، ارتقا به `PolygonField` واقعی (PostGIS) باید بررسی شود.
-
----
-
-# 46. Intent Cancellation
-
-## وضعیت: ✅ پیاده‌سازی شده
-
-Complete و Cancel دو مفهوم جدا هستند.
-
-```text
-Complete
-=
-Trip successfully finished
-```
-
-اما:
-
-```text
-Cancel
-=
-Driver stops the Intent before completion
-```
-
-`cancel_intent()` در `apps/intent/services.py` پیاده شده و Intent را از هر یک از وضعیت‌های در جریان (`PENDING` / `LOCKED` / `ACTIVE`) به `CANCELLED` می‌برد.
-
-⚠️ **این تابع فعلاً فقط وضعیت Intent را تغییر می‌دهد.** اگر Intent در وضعیت `ACTIVE` باشد (یعنی Auction فعال دارد)، `cancel_intent()` به‌صورت خودکار Auction مرتبط را `EXPIRE`/`CLOSE` نمی‌کند و سهمیه‌ی مصرف‌شده هم برنمی‌گردد. قبل از قرار دادن این تابع پشت یک API عمومی (`POST /api/intent/cancel/`)، این هماهنگی با `apps/auction/services.py` باید بررسی و تکمیل شود.
-
----
-
-# 47. What The Next Agent Must Do
-
-**پروژه را از اول نساز.**
-
-ابتدا این README را بخوان.
-
-سپس فقط فایل‌های مربوط به مرحله بعد را بررسی کن.
-
-مرحله بعد (به ترتیب):
-
-```text
-1. Policy Admin API   (بخش ۳۶.۴)
-2. SAFETY             (بخش ۳۷)
-```
-
-قبل از شروع Policy Admin API:
-
-```text
-apps/policy/models.py
-apps/policy/services.py
-apps/policy/defaults.py
-apps/policy/geo.py
-apps/policy/admin.py
-```
-
-را بررسی کن — این‌ها منبع Truth قوانین Business هستند.
-
-قبل از شروع Safety:
-
-```text
-apps/trip/models.py
-apps/trip/services.py
-apps/trip/views.py
-apps/trip/urls.py
-apps/trip/tests/
-```
-
-را بررسی کن تا دقیقاً مشخص باشد Safety به کدام Trip state و eventها متصل خواهد شد.
-
-سپس:
-
-```text
-apps/safety/
-```
-
-را طراحی و پیاده‌سازی کن.
-
----
-
-# 48. Recommended Development Roadmap
+# 63. Recommended Development Roadmap
 
 ```text
 [x] Project Skeleton
@@ -1949,54 +2547,27 @@ apps/safety/
 [x] Auction
 [x] Matching
 [x] Trip
-[x] Policy Completion (Models + Services + Wiring)
+[x] PassengerRequest Lifecycle
+[x] Policy Core
+[x] Policy Admin
+[x] Settlement
+[x] Payment / ZarinPal
+[x] Safety MVP
 
-[ ] Policy Admin API
-[ ] Safety
+[ ] Celery              ← فردا
+[ ] Realtime            ← فردا
 [ ] Trust
-[ ] Settlement
 [ ] Anomaly
-[ ] Realtime
-[ ] Celery
 [ ] Frontend Integration
-[ ] Full End-to-End Testing
+[ ] Full E2E Test Suite
 [ ] Production Hardening
-```
-
-ترتیب پیشنهادی:
-
-```text
-Trip
-  ↓
-Policy Completion  ✅ انجام شد
-  ↓
-Policy Admin API   ← اینجا هستیم
-  ↓
-Safety
-  ↓
-Trust
-  ↓
-Settlement
-  ↓
-Anomaly
-  ↓
-Realtime
-  ↓
-Celery
-  ↓
-Frontend
-  ↓
-Full E2E
 ```
 
 ---
 
-# 49. Exact Next Step
+# 64. Current Development Position
 
 ```text
-CURRENT POSITION
-──────────────────────────────
-
 Accounts
     ↓
 Intent
@@ -2007,131 +2578,249 @@ Matching
     ↓
 Trip
     ↓
-Policy (Core Complete)
+Policy
     ↓
-Policy Admin API
+Settlement
     ↓
-👉 Safety
+Payment
+    ↓
+Safety MVP
+    ↓
+👉 CELERY + REALTIME
+    ↓
+FRONTEND
 ```
 
-**`با موفقیت پیاده سازی شد` طراحی و پیاده‌سازی API مدیریتی Policy (بخش ۳۶.۴)، بدون ID در URL و فقط با دسترسی `IsAdmin`.**
+Backend Core و APIهای فعلی تکمیل شده‌اند.
 
-بعد از آن: **ساخت Safety Layer روی Trip موجود** (بدون بازنویسی Trip).
+از این مرحله به بعد، تغییر Backend فقط در صورت:
+
+```text
+Bug Fix
+Missing Requirement
+Frontend Integration Issue
+Security Issue
+Performance Issue
+```
+
+انجام شود — به‌جز Celery/Realtime که قدم برنامه‌ریزی‌شده‌ی بعدی است.
 
 ---
 
-# 50. Handoff Rules for Future AI Agents
+# 65. What The Next Agent Must Do
 
-اگر Context قبلی در دسترس نبود، این فایل باید کافی باشد تا Agent بداند:
+پروژه را از اول نساز.
 
-```text
-HAMSUO چیست
-Appها چه هستند
-Flow اصلی چیست
-هر Service چه مسئولیتی دارد
-Appها چگونه با هم ارتباط دارند
-Policy چگونه قوانین را به بقیه اپ‌ها می‌دهد
-Trip چگونه ساخته می‌شود
-Accept چگونه به Trip تبدیل می‌شود
-Trip چگونه Intent را Complete می‌کند
-چه چیزهایی پیاده شده
-چه چیزهایی باقی مانده
-قدم بعدی چیست
-چه چیزهایی نباید تغییر کنند
-```
+ابتدا این README را بخوان.
 
-Agent بعدی:
+سپس کد فعلی را بررسی کن.
+
+اولویت فعلی:
 
 ```text
-DO:
-- Read this README
-- Inspect relevant existing files
-- Preserve architecture
-- Make incremental changes
-- Test changes
-- Update README
-
-DO NOT:
-- Restart implementation
-- Recreate existing models
-- Rename apps
-- Move business logic randomly
-- Add IDs to URL paths
-- Redesign working flows without request
-- Ask user to resend the entire project
-- Add new Hardcoded business-rule constants anywhere outside apps/policy
-  (اگر ثابت جدیدی لازم شد، در apps/policy/defaults.py و services.py اضافه شود)
-- Touch the "Auction closes after first Accept" behavior (بخش ۴۵.۱) — کاربر خودش این را بعداً اصلاح می‌کند
+1. Celery (شروع با expire_due_auctions)
+2. Realtime (Django Channels)
+3. Frontend Integration
 ```
 
-اگر اطلاعات یک فایل برای انجام یک Task لازم بود، فقط همان فایل یا فایل‌های ضروری درخواست شوند.
+قبل از تغییر هر API:
+
+```text
+apps/<app>/models.py
+apps/<app>/services.py
+apps/<app>/serializers.py
+apps/<app>/views.py
+apps/<app>/urls.py
+```
+
+مرتبط با همان Feature را بررسی کن.
 
 ---
 
-# 51. Final Product Flow
+# 66. Important Rules for Future AI Agents
+
+## DO
 
 ```text
-                         ACCOUNTS
-                            │
-             ┌──────────────┴──────────────┐
-             ▼                             ▼
-          DRIVER                        PASSENGER
-             │                             │
-             ▼                             ▼
-          INTENT                    PASSENGER REQUEST
-             │                             │
-             ▼                             ▼
-       ROUTE LOCK                    MATCHING ◄──┐
-             │                             │     │
-             ▼                             │     │
-        ELIGIBILITY (Policy)               │     │
-        ├─ Verified                        │     │
-        └─ Rating >= min (Policy)          │     │
-             │                             │     │
-             ▼                             │     │
-     Policy Check (Time/Region/Cap)        │     │
-             │                             │     │
-             ▼                             │     │
-          AUCTION ◄────────────────────────┘     │
-             │                                   │
-             │ (params: Policy) ─────────────────┘
-             ▼
-      Passenger Decision
-         │          │
-         ▼          ▼
-       ACCEPT      REJECT
-         │
-         ▼
-    AuctionOffer
-     ACCEPTED
-         │
-         ▼
-        TRIP
-         │
-      ┌──┴──┐
-      ▼     ▼
-   SAFETY  Trip Lifecycle
-            │
-            ▼
-         COMPLETED
-            │
-      ┌─────┼─────────┐
-      ▼     ▼         ▼
-    TRUST SETTLEMENT ANOMALY
-            │
-            ▼
-       INTENT COMPLETE
+Read this README
+Inspect existing code
+Preserve current architecture
+Use Service Layer
+Use Policy for Business Rules
+Respect API contracts
+Respect Admin Pagination
+Test every change
+Update README after meaningful changes
+```
+
+## DO NOT
+
+```text
+Restart implementation
+Recreate existing Models
+Rename Apps
+Rename Services without reason
+Move Business Logic randomly
+Rewrite working Flows
+Add unnecessary Hardcoded Business Rules
+Break existing API contracts
+Add IDs to URLs merely for convenience
+Change Auction first-Accept behavior
 ```
 
 ---
 
-# 52. One-Line Project State
+# 67. Important Existing Decisions
+
+این تصمیم‌ها نباید بدون درخواست صریح تغییر کنند:
+
+### 1. Auction First Accept
 
 ```text
-HAMSUO currently has the complete core flow from Driver Intent → Auction → Matching →
-Passenger Accept/Reject → Trip, all business rules (ratings, quotas, discount caps,
-time/region restrictions, matching thresholds) now live in the Policy app instead of
-hardcoded constants, and the next development phase is a Policy Admin API followed by Safety.
+First Accept
+    ↓
+Auction CLOSED
+```
+
+فعلاً حفظ شود.
+
+### 2. PassengerRequest Lifecycle
+
+```text
+MATCHED
+ ↓
+ACCEPTED
+ ↓
+COMPLETED
+```
+
+و بعد Passenger می‌تواند Request جدید بسازد.
+
+### 3. Fare Snapshot
+
+`Trip.final_fare` قیمت نهایی سفر را Snapshot می‌کند.
+
+Policy بعدی نباید قیمت Trip قدیمی را تغییر دهد.
+
+### 4. Money Unit
+
+داخلی:
+
+```text
+Toman
+```
+
+ZarinPal:
+
+```text
+Rial
+```
+
+### 5. Policy
+
+Business Ruleهای قابل تنظیم باید از:
+
+```text
+apps.policy
+```
+
+خوانده شوند.
+
+### 6. Safety
+
+Safety روی:
+
+```text
+Trip
+```
+
+سوار است و نباید Trip را برای پیاده‌سازی Safety بازنویسی کرد.
+
+### 7. Admin Pagination
+
+تمام Admin List APIها:
+
+```json
+{
+    "page": 1,
+    "page_size": 20
+}
+```
+
+را در Body دریافت می‌کنند.
+
+---
+
+# 68. One-Line Project State
+
+```text
+HAMSUO currently has its core Backend flow implemented from Driver Intent → Auction → Matching → Passenger Accept/Reject → Trip → Completion, with Policy-driven business rules, PassengerRequest lifecycle management, Settlement and ZarinPal payment, and an MVP Safety/SOS layer; the next steps are Celery (starting with automatic auction expiration) and Realtime (Django Channels), followed by Frontend Integration and full E2E testing.
 ```
 
 ---
+
+# 69. Handoff Summary
+
+اگر Agent جدید فقط یک بخش از این README را بخواند، باید این را بداند:
+
+```text
+HAMSUO
+=
+Reverse Ride-Hailing Auction Layer
+
+Current Backend:
+COMPLETE CORE
+
+Core Flow:
+Driver Intent
+→ Route Lock
+→ Policy Eligibility
+→ Auction
+→ Matching
+→ Passenger Accept/Reject
+→ Trip
+→ Payment/Settlement
+→ Safety
+→ Trip Completion
+→ Intent Completion
+
+Current Next Step:
+Celery (auction expiration) → Realtime (Channels) → Frontend Integration
+
+Do not:
+- redesign working architecture
+- recreate existing models
+- move business logic out of services
+- introduce unnecessary hardcoded rules
+- break existing API contracts
+- change first-Accept Auction behavior
+- forget Admin Pagination
+```
+
+---
+
+# 70. Final Note
+
+این README باید همراه با **کد فعلی پروژه** به‌عنوان Source of Truth استفاده شود.
+
+اگر README و کد با یکدیگر اختلاف داشتند:
+
+```text
+1. Inspect actual current code
+2. Determine whether the README is stale
+3. Preserve working behavior
+4. Update README after verification
+```
+
+هر Agent جدید قبل از توسعه باید ابتدا:
+
+```text
+Understand
+→ Inspect
+→ Implement
+→ Test
+→ Verify
+→ Document
+```
+
+را انجام دهد.
