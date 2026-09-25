@@ -4,7 +4,7 @@ Django settings for Hamsuo project.
 
 from pathlib import Path
 from datetime import timedelta
-
+import os
 from decouple import config
 
 
@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "django_filters",
     "corsheaders",
+    "channels",
 
     # Hamsuo apps
     "apps.accounts",
@@ -60,6 +61,8 @@ INSTALLED_APPS = [
     "apps.settlement",
     "apps.anomaly",
     "apps.policy",
+
+    "realtime",
 ]
 
 
@@ -199,15 +202,16 @@ CHANNEL_LAYERS = {
     },
 }
 
+# ---------------------------------------------------------------------------
+# Redis — یک آدرس، برای هر سه استفاده (Celery Broker، Celery Result، Channels)
+# ---------------------------------------------------------------------------
+REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 
 # =========================================================
 # Celery
 # =========================================================
 
-CELERY_BROKER_URL = config(
-    "CELERY_BROKER_URL",
-    default="redis://localhost:6379/0",
-)
+CELERY_BROKER_URL = REDIS_URL
 
 CELERY_RESULT_BACKEND = config(
     "CELERY_RESULT_BACKEND",
@@ -223,6 +227,17 @@ CELERY_RESULT_SERIALIZER = "json"
 CELERY_TIMEZONE = "Asia/Tehran"
 
 CELERY_ENABLE_UTC = True
+
+
+# فقط این یک Task فعلاً زمان‌بندی شده — بعداً هر Task دوره‌ای دیگری
+# را همین‌جا اضافه کن.
+CELERY_BEAT_SCHEDULE = {
+    "expire-due-auctions-every-30-seconds": {
+        "task": "auction.expire_due_auctions",
+        "schedule": 30.0,  # ثانیه
+    },
+}
+
 
 
 # =========================================================
