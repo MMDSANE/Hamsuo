@@ -27,7 +27,16 @@ Business Logic مربوط به Matching.
     Passenger هیچ قیمت جدیدی پیشنهاد نمی‌دهد.
 
 هر PassengerRequest می‌تواند چند AuctionOffer داشته باشد.
+
+نکته Realtime:
+    _create_offer_if_compatible() تنها نقطه‌ای است که واقعاً یک
+    AuctionOffer می‌سازد. هم find_matches() (وقتی مسافر خودش
+    Request می‌زند) و هم create_offers_for_new_auction() (وقتی
+    راننده‌ی جدیدی Auction می‌زند) از همین یک تابع استفاده می‌کنند
+    تا هیچ‌وقت این دو مسیر از هم عقب نیفتند.
 """
+
+from django.db import transaction
 
 from core.exceptions import (
     BusinessLogicError,
@@ -159,6 +168,61 @@ def compatibility_score(
     )
 
 
+def _create_offer_if_compatible(passenger_request, auction, params):
+    """
+    اگر مسیر Passenger و این Auction سازگار باشند و AuctionOffer ای
+    قبلاً برای همین جفت (auction, passenger_request) ساخته نشده
+    باشد، یک AuctionOffer جدید می‌سازد.
+
+    اگر Offer تازه ساخته شود و وضعیت PassengerRequest هنوز PENDING
+    یا NO_MATCH باشد، به MATCHED تغییر می‌کند.
+
+    این تنها نقطه‌ای است که AuctionOffer ساخته می‌شود — هم توسط
+    find_matches (مسافر → همه Auctionهای فعال) و هم توسط
+    create_offers_for_new_auction (یک Auction تازه → همه مسافرهای
+    در جریان) صدا زده می‌شود، تا این دو مسیر هیچ‌وقت از هم جدا نیفتند.
+
+    خروجی: AuctionOffer تازه، یا None (سازگار نبود یا از قبل بود).
+    """
+
+    intent = auction.driver_intent
+
+    if not route_overlap(passenger_request, intent, params):
+        return None
+
+    score = compatibility_score(passenger_request, intent, params)
+
+    if score < params.min_acceptable_score:
+        return None
+
+    existing = AuctionOffer.objects.filter(
+        auction=auction,
+        passenger_request=passenger_request,
+    ).first()
+
+    if existing is not None:
+        return None
+
+    offer = AuctionOffer.objects.create(
+        auction=auction,
+        passenger=passenger_request.passenger,
+        passenger_request=passenger_request,
+        compatibility_score=score,
+        status=AuctionOffer.Status.PENDING,
+    )
+
+    if passenger_request.status in (
+        PassengerRequest.Status.PENDING,
+        PassengerRequest.Status.NO_MATCH,
+    ):
+        passenger_request.status = PassengerRequest.Status.MATCHED
+        passenger_request.save(
+            update_fields=["status", "updated_at"]
+        )
+
+    return offer
+
+
 def create_passenger_request(
     passenger,
     origin_point,
@@ -181,8 +245,6 @@ def create_passenger_request(
             "فقط کاربران با نقش passenger می‌توانند درخواست ثبت کنند."
         )
 
-    # فقط زمانی جلوی Request جدید را می‌گیریم که Passenger
-    # واقعاً یک Request پذیرفته‌شده داشته باشد.
     has_accepted_request = PassengerRequest.objects.filter(
         passenger=passenger,
         status=PassengerRequest.Status.ACCEPTED,
@@ -201,25 +263,22 @@ def create_passenger_request(
     )
 
 
+@transaction.atomic
 def find_matches(
     passenger_request: PassengerRequest,
 ) -> PassengerRequest:
     """
     پیدا کردن تمام Auctionهای سازگار با PassengerRequest.
 
-    برخلاف نسخه قبلی، فقط بهترین Auction انتخاب نمی‌شود.
-
-    برای هر Auction معتبر یک AuctionOffer ساخته می‌شود.
+    برای هر Auction معتبر یک AuctionOffer ساخته می‌شود (از طریق
+    _create_offer_if_compatible، که خودش idempotent است).
 
     نتیجه:
 
         PassengerRequest
             ├── AuctionOffer 1
             ├── AuctionOffer 2
-            ├── AuctionOffer 3
             └── ...
-
-    Matchهای قبلی دوباره ساخته نمی‌شوند.
     """
 
     if passenger_request.status not in [
@@ -235,51 +294,9 @@ def find_matches(
     active_auctions = get_active_auctions()
     params = get_matching_params()
 
-    created_offers = []
-
     for auction in active_auctions:
+        _create_offer_if_compatible(passenger_request, auction, params)
 
-        intent = auction.driver_intent
-
-        if not route_overlap(
-            passenger_request,
-            intent,
-            params,
-        ):
-            continue
-
-        score = compatibility_score(
-            passenger_request,
-            intent,
-            params,
-        )
-
-        if score < params.min_acceptable_score:
-            continue
-
-        # اگر قبلاً برای همین Passenger و Auction Offer وجود دارد،
-        # دوباره ساخته نمی‌شود.
-        offer = AuctionOffer.objects.filter(
-            auction=auction,
-            passenger=passenger_request.passenger,
-            passenger_request=passenger_request,
-        ).first()
-
-        if offer is not None:
-            continue
-
-        offer = AuctionOffer.objects.create(
-            auction=auction,
-            passenger=passenger_request.passenger,
-            passenger_request=passenger_request,
-            compatibility_score=score,
-            status=AuctionOffer.Status.PENDING,
-        )
-
-        created_offers.append(offer)
-
-    # اگر حداقل یک Match وجود داشته باشد،
-    # Request در وضعیت MATCHED قرار می‌گیرد.
     if passenger_request.auction_offers.exists():
         if passenger_request.status != PassengerRequest.Status.MATCHED:
             passenger_request.status = PassengerRequest.Status.MATCHED
@@ -289,9 +306,6 @@ def find_matches(
                     "updated_at",
                 ]
             )
-
-    # اگر هیچ Matchای وجود نداشته باشد،
-    # Request به NO_MATCH می‌رود.
     elif passenger_request.status == PassengerRequest.Status.PENDING:
         passenger_request.status = PassengerRequest.Status.NO_MATCH
         passenger_request.save(
@@ -302,6 +316,50 @@ def find_matches(
         )
 
     return passenger_request
+
+
+@transaction.atomic
+def create_offers_for_new_auction(auction, params=None):
+    """
+    ساخت AuctionOffer واقعی برای همه PassengerRequestهای در جریان
+    (PENDING / MATCHED / NO_MATCH) که مسیرشان با این Auction تازه
+    سازگار است.
+
+    چرا لازم است:
+    بدون این تابع، find_matches فقط وقتی صدا زده می‌شود که خودِ
+    Passenger درخواست بزند. یعنی وقتی یک راننده‌ی جدید بعداً
+    Auction می‌سازد، مسافرهایی که از قبل منتظرند (چه هنوز هیچ Match
+    نداشته باشند، چه از قبل حداقل یک پیشنهاد دیگر داشته باشند) هرگز
+    این Auction تازه را نمی‌بینند — این همان چیزی است که باید
+    Realtime باشد (دقیقاً مثل اسنپ/تپسی).
+
+    این تابع از apps.auction.services (به‌صورت Deferred Import، برای
+    جلوگیری از Import چرخه‌ای) صدا زده می‌شود.
+
+    خروجی: لیست AuctionOffer های تازه ساخته‌شده (برای Notify کردن).
+    """
+
+    params = params or get_matching_params()
+
+    eligible_requests = PassengerRequest.objects.filter(
+        status__in=[
+            PassengerRequest.Status.PENDING,
+            PassengerRequest.Status.MATCHED,
+            PassengerRequest.Status.NO_MATCH,
+        ]
+    )
+
+    created_offers = []
+
+    for passenger_request in eligible_requests:
+        offer = _create_offer_if_compatible(
+            passenger_request, auction, params
+        )
+
+        if offer is not None:
+            created_offers.append(offer)
+
+    return created_offers
 
 
 def cancel_request(
