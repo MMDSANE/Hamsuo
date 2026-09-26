@@ -32,7 +32,9 @@ Realtime Services
 
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
+import logging
 
+logger = logging.getLogger("realtime")
 
 def driver_group(user_id) -> str:
     return f"driver_{user_id}"
@@ -49,31 +51,33 @@ def notify_group(group_name: str, event_type: str, payload: dict) -> None:
     """
     فرستادن یک Event به یک Group.
 
-    event_type مقداری مثل "auction.expired" یا "trip.started" است —
-    فرانت روی همین مقدار Switch می‌کند تا بفهمد چه اتفاقی افتاده.
-    payload دیکشنری ساده‌ای است که مستقیم به‌صورت JSON به کلاینت می‌رود.
-
-    اگر لایه Channels در دسترس نباشد (مثلاً در تست‌هایی که Channels
-    تنظیم نشده)، این تابع بی‌سروصدا کاری نمی‌کند — نباید یک Event
-    نرسیدن باعث Fail شدن یک عملیات مهم Business (مثل Accept کردن
-    یک Auction) شود.
+    مهم: این تابع هرگز نباید باعث Fail شدن یک عملیات Business شود.
+    اگر Channels/Redis به هر دلیلی در دسترس نباشد یا خطا بدهد،
+    فقط لاگ می‌شود — نه Exception پرتاب می‌شود، نه Transaction اصلی
+    (مثل ساخت Auction یا تکمیل Trip) Rollback می‌شود.
     """
 
-    channel_layer = get_channel_layer()
+    try:
+        channel_layer = get_channel_layer()
 
-    if channel_layer is None:
-        return
+        if channel_layer is None:
+            return
 
-    async_to_sync(channel_layer.group_send)(
-        group_name,
-        {
-            # این کلید باید دقیقاً "type" باشد — Channels خودش از روی
-            # همین مقدار متد هم‌نام (با _ به‌جای .) را روی Consumer صدا می‌زند.
-            "type": "realtime.event",
-            "event_type": event_type,
-            "payload": payload,
-        },
-    )
+        async_to_sync(channel_layer.group_send)(
+            group_name,
+            {
+                "type": "realtime.event",
+                "event_type": event_type,
+                "payload": payload,
+            },
+        )
+    except Exception:
+        logger.exception(
+            "Realtime notify failed (group=%s, event_type=%s) — ignored, "
+            "business flow continues.",
+            group_name,
+            event_type,
+        )
 
 
 def notify_driver(user_id, event_type: str, payload: dict) -> None:

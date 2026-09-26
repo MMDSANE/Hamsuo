@@ -39,6 +39,7 @@ from apps.settlement.services import (
     calculate_fare,
     create_settlement_for_trip,
 )
+from realtime.services import notify_driver, notify_passenger
 
 # ============================================================
 # Trip Creation
@@ -136,37 +137,22 @@ def create_trip_from_accepted_offer(auction_offer):
 def start_trip(trip):
     """
     Trip را از حالت PENDING به ONGOING منتقل می‌کند.
-
-    Flow:
-
-        PENDING
-           ↓
-        ONGOING
-
-    فقط Tripهای PENDING می‌توانند شروع شوند.
     """
 
-    # Trip را قفل می‌کنیم تا دو درخواست همزمان نتوانند
-    # آن را همزمان Start کنند.
     trip = (
         Trip.objects
         .select_for_update()
         .get(pk=trip.pk)
     )
 
-    # Trip فقط از حالت PENDING می‌تواند شروع شود.
     if trip.status != Trip.Status.PENDING:
         raise ValueError(
             "Only a pending trip can be started."
         )
 
-    # زمان شروع واقعی سفر را ثبت می‌کنیم.
     trip.started_at = timezone.now()
-
-    # وضعیت Trip را به ONGOING تغییر می‌دهیم.
     trip.status = Trip.Status.ONGOING
 
-    # فقط فیلدهای تغییرکرده را ذخیره می‌کنیم.
     trip.save(
         update_fields=[
             "status",
@@ -175,8 +161,14 @@ def start_trip(trip):
         ]
     )
 
-    return trip
+    for passenger_id in trip.trip_passengers.values_list("passenger_id", flat=True):
+        notify_passenger(
+            passenger_id,
+            "trip.started",
+            {"trip_id": str(trip.id)},
+        )
 
+    return trip
 
 # ============================================================
 # Trip Completion
@@ -187,43 +179,22 @@ def complete_trip(trip):
     """
     Trip را کامل می‌کند و در صورت وجود Auction،
     DriverIntent مربوط به آن را نیز COMPLETED می‌کند.
-
-    Flow:
-
-        ONGOING
-           ↓
-       COMPLETED
-           ↓
-    complete_intent()
-
-    نکته:
-    Trip.auction می‌تواند NULL باشد.
-    بنابراین Trip را جداگانه با select_for_update قفل می‌کنیم
-    تا PostgreSQL روی nullable JOIN خطا ندهد.
     """
 
-    # فقط خود Trip را قفل می‌کنیم.
-    # چون auction می‌تواند NULL باشد، نباید آن را همراه با
-    # select_related در همین Query قفل کنیم.
     trip = (
         Trip.objects
         .select_for_update()
         .get(pk=trip.pk)
     )
 
-    # فقط Trip در حال انجام می‌تواند Complete شود.
     if trip.status != Trip.Status.ONGOING:
         raise ValueError(
             "Only an ongoing trip can be completed."
         )
 
-    # زمان پایان واقعی سفر را ثبت می‌کنیم.
     trip.ended_at = timezone.now()
-
-    # وضعیت Trip را به COMPLETED تغییر می‌دهیم.
     trip.status = Trip.Status.COMPLETED
 
-    # تغییرات Trip را ذخیره می‌کنیم.
     trip.save(
         update_fields=[
             "status",
@@ -232,21 +203,12 @@ def complete_trip(trip):
         ]
     )
 
-    # اگر Trip از مسیر HAMSUO و یک Auction ساخته شده باشد،
-    # DriverIntent مربوط به آن را نیز کامل می‌کنیم.
     if trip.auction_id:
-        # Auction را جداگانه دریافت می‌کنیم.
-        auction = (
-            trip.auction
-        )
-
-        # Intent مربوط به Auction را دریافت می‌کنیم.
+        auction = trip.auction
         intent = auction.driver_intent
 
-        # وضعیت Intent را نیز به COMPLETED منتقل می‌کنیم.
         complete_intent(intent)
 
-        # ساخت Settlement (کرایه + تخفیف) برای این Trip.
         create_settlement_for_trip(
             trip=trip,
             driver_intent=intent,
@@ -272,6 +234,22 @@ def complete_trip(trip):
                 status=PassengerRequest.Status.COMPLETED,
                 updated_at=timezone.now(),
             )
+
+    notify_driver(
+        trip.driver_id,
+        "trip.completed",
+        {"trip_id": str(trip.id)},
+    )
+
+    for passenger_id in trip.trip_passengers.values_list("passenger_id", flat=True):
+        notify_passenger(
+            passenger_id,
+            "trip.completed",
+            {
+                "trip_id": str(trip.id),
+                "final_fare": str(trip.final_fare),
+            },
+        )
 
     return trip
 

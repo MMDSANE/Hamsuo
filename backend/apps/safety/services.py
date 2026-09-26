@@ -5,7 +5,7 @@ from core.exceptions import BusinessLogicError
 from apps.trip.models import Trip
 
 from .models import SOSEvent
-
+from realtime.services import notify_admins_safety, notify_driver, notify_passenger
 
 @transaction.atomic
 def activate_sos(
@@ -82,7 +82,7 @@ def activate_sos(
             srid=4326,
         )
 
-    return SOSEvent.objects.create(
+    sos_event = SOSEvent.objects.create(
         trip=trip,
         triggered_by_user=passenger,
         triggered_by_role=SOSEvent.TriggeredBy.PASSENGER,
@@ -90,6 +90,19 @@ def activate_sos(
         note=note,
         status=SOSEvent.Status.ACTIVE,
     )
+
+    # فقط Admin خبر می‌شود — عمداً به راننده اطلاع داده نمی‌شود
+    # (اگر تهدید از طرف راننده باشد، اطلاع فوری به او خطرناک است).
+    notify_admins_safety(
+        "sos.activated",
+        {
+            "sos_id": str(sos_event.id),
+            "trip_id": str(trip.id),
+            "note": note,
+        },
+    )
+
+    return sos_event
 
 
 @transaction.atomic
@@ -111,6 +124,13 @@ def resolve_sos(sos: SOSEvent) -> SOSEvent:
             "status",
             "resolved_at",
         ]
+    )
+
+    notify_passenger(sos.triggered_by_user_id, "sos.resolved", {"sos_id": str(sos.id)})
+
+    notify_admins_safety(
+        "sos.resolved",
+        {"sos_id": str(sos.id)},
     )
 
     return sos

@@ -40,7 +40,7 @@ from apps.policy.services import (
 )
 
 from .models import Auction, AuctionOffer, DailyQuota
-
+from realtime.services import notify_driver
 
 # ---------------------------------------------------------------------------
 # قوانین Auction
@@ -51,6 +51,77 @@ from .models import Auction, AuctionOffer, DailyQuota
 #   get_daily_auction_quota()
 # ---------------------------------------------------------------------------
 
+def _find_compatible_pending_requests(driver_intent, params=None):
+    """
+    پیدا کردن PassengerRequestهای PENDING که با مسیر این driver_intent
+    سازگارند — برای Push کردن Offer جدید یا حذف Offer (وقتی Auction
+    بسته/منقضی می‌شود).
+
+    Import داخل تابع است تا وابستگی چرخه‌ای بین auction و matching
+    (که خودش از auction.get_active_auctions استفاده می‌کند) پیش نیاید.
+    """
+
+    from apps.matching.models import PassengerRequest
+    from apps.matching.services import compatibility_score, route_overlap
+    from apps.policy.services import get_matching_params
+
+    params = params or get_matching_params()
+    matches = []
+
+    for request in PassengerRequest.objects.filter(
+        status=PassengerRequest.Status.PENDING
+    ):
+        if not route_overlap(request, driver_intent, params):
+            continue
+
+        score = compatibility_score(request, driver_intent, params)
+
+        if score >= params.min_acceptable_score:
+            matches.append((request, score))
+
+    return matches
+
+
+def _broadcast_new_offer(auction):
+    from realtime.services import notify_passenger
+    from apps.settlement.services import calculate_fare
+
+    final_price = calculate_fare(auction.driver_intent, auction.discount_percent)
+
+    for request, score in _find_compatible_pending_requests(auction.driver_intent):
+        notify_passenger(
+            request.passenger_id,
+            "offer.new",
+            {
+                "auction_id": str(auction.id),
+                "compatibility_score": score,
+                "final_price": str(final_price),
+                "discount_percent": str(auction.discount_percent),
+            },
+        )
+
+
+def _broadcast_offer_gone(auction):
+    from realtime.services import notify_passenger
+
+    for request, _score in _find_compatible_pending_requests(auction.driver_intent):
+        notify_passenger(
+            request.passenger_id,
+            "offer.gone",
+            {"auction_id": str(auction.id)},
+        )
+
+    # مسافری که قبلاً همین Auction رویش MATCHED شده بود (حتی اگر الان
+    # دیگر PENDING نباشد) هم باید خبردار شود که پیشنهادش از دست رفته.
+    from apps.matching.models import PassengerRequest
+
+    matched_passenger_ids = PassengerRequest.objects.filter(
+        matched_auction=auction,
+        status=PassengerRequest.Status.MATCHED,
+    ).values_list("passenger_id", flat=True)
+
+    for passenger_id in matched_passenger_ids:
+        notify_passenger(passenger_id, "offer.gone", {"auction_id": str(auction.id)})
 
 def _get_or_create_daily_quota(driver) -> DailyQuota:
     """
@@ -195,6 +266,10 @@ def create_auction(
         expires_at=now + timedelta(minutes=duration),
     )
 
+    # به همه مسافرهای منتظر که مسیرشان با این Auction تازه سازگار است،
+    # بلافاصله Push می‌شود — دقیقاً همان «راننده‌های جدید هی نشان داده شوند».
+    _broadcast_new_offer(auction)
+
     return auction
 
 
@@ -204,21 +279,18 @@ def expire_auction(auction: Auction) -> Auction:
     منقضی کردن یک Auction فعال.
     """
 
-    # قفل کردن Auction برای جلوگیری از تغییر همزمان.
     auction = (
         Auction.objects
         .select_for_update()
         .get(pk=auction.pk)
     )
 
-    # فقط Auction فعال قابل انقضا است.
     if auction.status != Auction.Status.ACTIVE:
         raise InvalidStateTransitionError(
             f"Auction در وضعیت «{auction.status}» "
             "قابل انقضا نیست."
         )
 
-    # تغییر وضعیت به EXPIRED.
     auction.status = Auction.Status.EXPIRED
 
     auction.save(
@@ -227,6 +299,14 @@ def expire_auction(auction: Auction) -> Auction:
             "updated_at",
         ]
     )
+
+    notify_driver(
+        auction.driver_intent.driver_id,
+        "auction.expired",
+        {"auction_id": str(auction.id)},
+    )
+
+    _broadcast_offer_gone(auction)
 
     return auction
 
@@ -238,17 +318,35 @@ def expire_due_auctions() -> int:
 
     now = timezone.now()
 
-    due_auctions = Auction.objects.filter(
-        status=Auction.Status.ACTIVE,
-        expires_at__lte=now,
+    due_auctions = list(
+        Auction.objects
+        .filter(
+            status=Auction.Status.ACTIVE,
+            expires_at__lte=now,
+        )
+        .select_related("driver_intent")
     )
 
-    count = due_auctions.update(
+    if not due_auctions:
+        return 0
+
+    Auction.objects.filter(
+        id__in=[auction.id for auction in due_auctions]
+    ).update(
         status=Auction.Status.EXPIRED,
         updated_at=now,
     )
 
-    return count
+    for auction in due_auctions:
+        notify_driver(
+            auction.driver_intent.driver_id,
+            "auction.expired",
+            {"auction_id": str(auction.id)},
+        )
+        _broadcast_offer_gone(auction)
+
+    return len(due_auctions)
+
 
 
 @transaction.atomic
@@ -259,32 +357,20 @@ def accept_auction(
 ) -> AuctionOffer:
     """
     قبول کردن یک Auction توسط Passenger.
-
-    Passenger قیمت جدیدی پیشنهاد نمی‌دهد.
-
-    Passenger فقط می‌گوید:
-        «این سفر با همین تخفیفی که Driver تعیین کرده را قبول دارم.»
-
-    در صورت موفقیت:
-        AuctionOffer → ACCEPTED
-        Auction → CLOSED
     """
 
-    # قفل کردن Auction برای جلوگیری از Accept همزمان.
     auction = (
         Auction.objects
         .select_for_update()
         .get(pk=auction.pk)
     )
 
-    # فقط Auction فعال قابل قبول است.
     if auction.status != Auction.Status.ACTIVE:
         raise InvalidStateTransitionError(
             f"Auction در وضعیت «{auction.status}» "
             "قابل قبول نیست."
         )
 
-    # بررسی اینکه Passenger قبلاً این Auction را قبول نکرده باشد.
     existing_offer = AuctionOffer.objects.filter(
         auction=auction,
         passenger=passenger,
@@ -295,7 +381,6 @@ def accept_auction(
             "شما قبلاً برای این Auction تصمیم ثبت کرده‌اید."
         )
 
-    # پیدا کردن PassengerRequest متناظر با این Auction.
     passenger_request = PassengerRequest.objects.filter(
         passenger=passenger,
         matched_auction=auction,
@@ -307,7 +392,6 @@ def accept_auction(
             "درخواست مسافر مرتبط با این Auction پیدا نشد."
         )
 
-    # ثبت قبول Passenger.
     offer = AuctionOffer.objects.create(
         auction=auction,
         passenger=passenger,
@@ -321,12 +405,10 @@ def accept_auction(
         update_fields=["status", "updated_at"]
     )
 
-    # بعد از قبول Passenger، Trip واقعی ساخته می‌شود.
     from apps.trip.services import create_trip_from_accepted_offer
 
-    create_trip_from_accepted_offer(offer)
+    trip = create_trip_from_accepted_offer(offer)
 
-    # چون Passenger پیشنهاد را قبول کرده، Auction بسته می‌شود.
     auction.status = Auction.Status.CLOSED
 
     auction.save(
@@ -336,8 +418,18 @@ def accept_auction(
         ]
     )
 
-    return offer
+    notify_driver(
+        auction.driver_intent.driver_id,
+        "auction.accepted",
+        {
+            "auction_id": str(auction.id),
+            "trip_id": str(trip.id),
+        },
+    )
 
+    _broadcast_offer_gone(auction)
+
+    return offer
 
 def reject_auction(
         auction: Auction,

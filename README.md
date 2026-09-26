@@ -3,8 +3,8 @@
 ## ⚡ Quick Reference (برای Agent جدید — قبل از هر چیز این را بخوان)
 
 ```text
-وضعیت:            Backend Core کامل — قدم بعدی: Celery + Realtime، بعد Frontend
-شروع فردا:         Celery (اول از همه: expire_due_auctions) + Django Channels
+وضعیت:            Backend Core + Celery + Realtime کامل — قدم بعدی: Frontend Integration
+Realtime تست:      بخش ۷۱ (Testing Celery & Realtime) را قبل از فرانت بخوان
 معماری:            Django Monolith، هر Domain یک App جدا با services.py
 قانون طلایی:        Business Logic → services.py | Business Rule قابل تنظیم → apps/policy
 تصمیمات قفل‌شده:    بخش ۶۷ را قبل از هر تغییر بخوان (Auction First-Accept را تغییر نده)
@@ -137,18 +137,16 @@ safety      ✅ MVP
 trust       ⏳
 settlement  ✅ MVP
 anomaly     ⏳
-realtime    ⏳
-Celery      ⏳
+realtime    ✅ (WebSocket + JWT auth + notify_* wired)
+Celery      ✅ (expire_due_auctions هر ۳۰ ثانیه)
 frontend    ⏳
 ```
 
-هسته اصلی Backend و APIهای موردنیاز فعلی پیاده‌سازی شده‌اند.
+هسته اصلی Backend، Celery و Realtime پیاده‌سازی و تست شده‌اند.
 
 تمرکز بعدی:
 
 ```text
-Celery + Realtime
-        ↓
 Frontend Integration
         ↓
 Full End-to-End Testing
@@ -631,7 +629,11 @@ get_active_auctions()
 
 Policy values از `apps.policy.services` خوانده می‌شوند.
 
-⚠️ **`expire_due_auctions()` هنوز به‌صورت خودکار (Cron/Celery Beat) صدا زده نمی‌شود.** تا قبل از تکمیل Celery، Auctionهای منقضی‌شده فقط با اجرای دستی همین تابع `EXPIRED` می‌شوند. این اولین کاری است که فردا (بخش Celery) باید حل شود.
+✅ **`expire_due_auctions()` اکنون هر ۳۰ ثانیه خودکار توسط Celery Beat اجرا می‌شود** (`auction.expire_due_auctions` در `CELERY_BEAT_SCHEDULE`). این تابع همچنین بعد از هر اجرا:
+- به راننده هر Auction منقضی‌شده `notify_driver(..., "auction.expired", ...)` می‌فرستد
+- به همه PassengerRequestهای PENDING/MATCHED سازگار با آن مسیر `notify_passenger(..., "offer.gone", ...)` می‌فرستد
+
+`create_auction()`، `accept_auction()` و `expire_auction()` (نسخه تکی) هم به همین ترتیب Realtime Event می‌فرستند — جزئیات کامل در بخش ۷۱.
 
 ---
 
@@ -1776,52 +1778,92 @@ Trip Behavior
 
 # 50. Realtime
 
-وضعیت:
-
-```text
-⏳ فردا شروع می‌شود
-```
+## وضعیت: COMPLETE ✅
 
 Infrastructure:
 
 ```text
-Django Channels
-Redis
-WebSocket
+Django Channels (apps/realtime/)
+Redis (Channel Layer)
+WebSocket: ws://<host>/ws/realtime/?token=<JWT>
 ```
 
-استفاده آینده:
+## 50.1 Group Membership
+
+هر کاربر لاگین‌شده بر اساس نقشش، هنگام اتصال WebSocket، عضو یک Group می‌شود (`apps/realtime/consumers.py`):
 
 ```text
-Live Location
-Trip Status
-Auction Updates
-Safety Events
+DRIVER    → driver_<user_id>
+PASSENGER → passenger_<user_id>
+ADMIN     → admin_safety
 ```
 
-نکته برای شروع فردا: اول باید مشخص شود کدام رویدادها واقعاً نیاز به Push دارند (حداقل: وضعیت Intent/Auction برای Driver، وضعیت PassengerRequest برای Passenger، SOS برای Admin) تا Channel Layer فقط برای همین‌ها طراحی شود، نه یک لایه‌ی عمومی بیش‌ازحد پیچیده.
+Auth با JWT (`rest_framework_simplejwt.AccessToken`) از روی Query String انجام می‌شود؛ توکن نامعتبر یا نبود Token باعث بسته شدن اتصال با کد `4001` می‌شود؛ نقش ناشناخته با کد `4003`.
+
+## 50.2 notify_* — تنها نقطه ارسال Event
+
+```text
+apps.realtime.services:
+    notify_driver(user_id, event_type, payload)
+    notify_passenger(user_id, event_type, payload)
+    notify_admins_safety(event_type, payload)
+```
+
+⚠️ **قانون مهم:** این توابع هرگز نباید یک عملیات Business را Fail کنند. اگر Redis در دسترس نباشد یا خطا بدهد، فقط Log می‌شود (`logger.exception`)، نه Exception. چون `notify_*` همیشه داخل `transaction.atomic` صدا زده می‌شود (مثلاً در `accept_auction`)، پرتاب Exception از اینجا می‌توانست کل Transaction اصلی را Rollback کند.
+
+## 50.3 Eventهای فعلی
+
+| Event Type | کجا فرستاده می‌شود | گیرنده |
+|---|---|---|
+| `auction.expired` | `expire_auction()`, `expire_due_auctions()` | Driver همان Intent |
+| `offer.new` | `create_auction()` | همه Passengerهای PENDING با مسیر سازگار |
+| `offer.gone` | `expire_auction()`, `expire_due_auctions()`, `accept_auction()` | Passengerهای PENDING/MATCHED مرتبط با آن Auction |
+| `auction.accepted` | `accept_auction()` | Driver همان Auction |
+| `trip.started` | `trip.services.start_trip()` | همه Passengerهای آن Trip |
+| `trip.completed` | `trip.services.complete_trip()` | Driver + همه Passengerهای آن Trip |
+| `sos.activated` | `safety.services.activate_sos()` | همه Adminهای آنلاین (`admin_safety`) |
+| `sos.resolved` | `safety.services.resolve_sos()` | Passengerِ SOS‌زننده + همه Adminها |
+
+`offer.new`/`offer.gone` دقیقاً همان افکت اسنپ/تپسی را می‌دهند: وقتی راننده جدیدی Auction می‌سازد، مسافرهای منتظر (PENDING) که مسیرشان سازگار است بلافاصله پیشنهاد جدید را در لیست خود می‌بینند، بدون Refresh یا Polling.
+
+## 50.4 محدودیت شناخته‌شده
+
+اگر کاربر آنلاین نباشد (WebSocket باز نداشته باشد)، پیام گم می‌شود — این لایه صرفاً برای وضعیت لحظه‌ای است، نه یک صف پیام تاریخی/دائمی. برای اعلان‌هایی که نباید گم شوند (رسید پرداخت و مشابه)، باید جدا یک مدل Notification نوشت — خارج از دامنه این فاز.
 
 ---
 
 # 51. Celery
 
-وضعیت:
+## وضعیت: COMPLETE ✅ (یک Task فعلی)
+
+Broker: Redis. راه‌انداز: `hamsuo/celery.py` (لود شده در `hamsuo/__init__.py`).
+
+## 51.1 Taskهای فعلی
 
 ```text
-⏳ فردا شروع می‌شود
+apps/auction/tasks.py:
+    expire_due_auctions_task   → هر ۳۰ ثانیه (CELERY_BEAT_SCHEDULE)
 ```
 
-کارهای Background آینده:
+فقط `auction` فعلاً Task دارد، چون تنها کاری در پروژه که واقعاً نیاز به زمان‌بندی دوره‌ای دارد همین است. `intent` / `matching` / `trip` همگی Event-Driven هستند (با API صدا زده می‌شوند)، نه Polling‌محور — نیازی به Task ندارند.
+
+## 51.2 کارهای Background آینده (فعلاً پیاده نشده)
 
 ```text
-Auction Expiration   ← اولویت اول (بخش ۱۱ را ببین)
-Notifications
-Periodic Checks
+Notifications (تاریخی/Persistent، جدا از Realtime لحظه‌ای)
 Anomaly Detection
-Async Processing
+Async Processing سنگین (مثلاً محاسبات گزارش Admin)
 ```
 
-اولین Task پیشنهادی: یک Periodic Task که هر چند ثانیه `apps.auction.services.expire_due_auctions()` را صدا بزند — این تابع از قبل آماده و تست‌شده است، فقط Trigger خودکار ندارد.
+## 51.3 اجرا
+
+```bash
+redis-server
+celery -A hamsuo worker -l info
+celery -A hamsuo beat -l info
+```
+
+جزئیات تست کامل در بخش ۷۱.
 
 ---
 
@@ -2352,16 +2394,11 @@ Anomaly Detection هنوز پیاده نشده است.
 
 ---
 
-## 58.7 Realtime / Celery — قدم بعدی (فردا)
+## 58.7 Realtime / Celery — ✅ حل شد
 
-Channels/Redis و Celery Infrastructure هنوز وصل نشده‌اند. اولین اولویت‌ها:
+Channels/Redis و Celery Infrastructure وصل و تست شدند (بخش‌های ۵۰، ۵۱، ۷۱). این بند صرفاً برای تاریخچه نگه داشته شده.
 
-```text
-1. Celery Beat → expire_due_auctions() به‌صورت دوره‌ای
-2. Django Channels → وضعیت زنده Intent/Matching/SOS
-```
-
-قبل از شروع، `apps/auction/services.py` (برای Celery) و ساختار فعلی `realtime/` (اگر اسکلتی از قبل ساخته شده) باید بررسی شوند.
+**محدودیت باقی‌مانده:** لایه Realtime فقط لحظه‌ای است (بخش ۵۰.۴) — اگر کاربر آفلاین باشد، پیام گم می‌شود. برای Notification تاریخی/دائمی (که نباید گم شود) باید جدا یک مدل نوشت.
 
 ---
 
@@ -2553,9 +2590,9 @@ Frontend باید از APIهای فعلی استفاده کند و نباید Bu
 [x] Settlement
 [x] Payment / ZarinPal
 [x] Safety MVP
+[x] Celery
+[x] Realtime
 
-[ ] Celery              ← فردا
-[ ] Realtime            ← فردا
 [ ] Trust
 [ ] Anomaly
 [ ] Frontend Integration
