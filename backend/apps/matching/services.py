@@ -49,7 +49,7 @@ from apps.accounts.models import User
 from apps.auction.models import AuctionOffer
 from apps.auction.services import get_active_auctions
 from apps.policy.services import get_matching_params
-
+from apps.trip.models import Trip, TripPassenger
 from .models import PassengerRequest
 
 
@@ -170,27 +170,42 @@ def compatibility_score(
 
 def _create_offer_if_compatible(passenger_request, auction, params):
     """
-    اگر مسیر Passenger و این Auction سازگار باشند و AuctionOffer ای
-    قبلاً برای همین جفت (auction, passenger_request) ساخته نشده
-    باشد، یک AuctionOffer جدید می‌سازد.
+    اگر PassengerRequest هنوز در چرخه Matching باشد و مسیر آن با
+    Auction سازگار باشد، یک AuctionOffer جدید می‌سازد.
 
-    اگر Offer تازه ساخته شود و وضعیت PassengerRequest هنوز PENDING
-    یا NO_MATCH باشد، به MATCHED تغییر می‌کند.
+    Requestهای terminal هرگز نباید Offer جدید دریافت کنند:
 
-    این تنها نقطه‌ای است که AuctionOffer ساخته می‌شود — هم توسط
-    find_matches (مسافر → همه Auctionهای فعال) و هم توسط
-    create_offers_for_new_auction (یک Auction تازه → همه مسافرهای
-    در جریان) صدا زده می‌شود، تا این دو مسیر هیچ‌وقت از هم جدا نیفتند.
+        ACCEPTED
+        COMPLETED
+        CANCELLED
+        REJECTED
 
-    خروجی: AuctionOffer تازه، یا None (سازگار نبود یا از قبل بود).
+    این گارد عمداً در همین نقطه قرار دارد تا هر دو مسیر Matching
+    (find_matches و create_offers_for_new_auction) از آن محافظت شوند.
     """
+
+    passenger_request.refresh_from_db(
+        fields=["status"]
+    )
+
+    if passenger_request.status in (
+        PassengerRequest.Status.ACCEPTED,
+        PassengerRequest.Status.COMPLETED,
+        PassengerRequest.Status.CANCELLED,
+        PassengerRequest.Status.REJECTED,
+    ):
+        return None
 
     intent = auction.driver_intent
 
     if not route_overlap(passenger_request, intent, params):
         return None
 
-    score = compatibility_score(passenger_request, intent, params)
+    score = compatibility_score(
+        passenger_request,
+        intent,
+        params,
+    )
 
     if score < params.min_acceptable_score:
         return None
@@ -230,8 +245,6 @@ def create_passenger_request(
 ) -> PassengerRequest:
     """
     ایجاد PassengerRequest جدید.
-
-    نکته:
 
     MATCHED دیگر به معنی Trip فعال نیست.
     بنابراین وجود Requestهای MATCHED مانع ایجاد Request جدید نیست.
@@ -295,7 +308,11 @@ def find_matches(
     params = get_matching_params()
 
     for auction in active_auctions:
-        _create_offer_if_compatible(passenger_request, auction, params)
+        _create_offer_if_compatible(
+            passenger_request,
+            auction,
+            params,
+        )
 
     if passenger_request.auction_offers.exists():
         if passenger_request.status != PassengerRequest.Status.MATCHED:
@@ -321,25 +338,27 @@ def find_matches(
 @transaction.atomic
 def create_offers_for_new_auction(auction, params=None):
     """
-    ساخت AuctionOffer واقعی برای همه PassengerRequestهای در جریان
-    (PENDING / MATCHED / NO_MATCH) که مسیرشان با این Auction تازه
-    سازگار است.
+    ساخت AuctionOffer برای همه PassengerRequestهای در جریان:
 
-    چرا لازم است:
-    بدون این تابع، find_matches فقط وقتی صدا زده می‌شود که خودِ
-    Passenger درخواست بزند. یعنی وقتی یک راننده‌ی جدید بعداً
-    Auction می‌سازد، مسافرهایی که از قبل منتظرند (چه هنوز هیچ Match
-    نداشته باشند، چه از قبل حداقل یک پیشنهاد دیگر داشته باشند) هرگز
-    این Auction تازه را نمی‌بینند — این همان چیزی است که باید
-    Realtime باشد (دقیقاً مثل اسنپ/تپسی).
+        PENDING
+        MATCHED
+        NO_MATCH
 
-    این تابع از apps.auction.services (به‌صورت Deferred Import، برای
-    جلوگیری از Import چرخه‌ای) صدا زده می‌شود.
-
-    خروجی: لیست AuctionOffer های تازه ساخته‌شده (برای Notify کردن).
+    Requestهای ACCEPTED / COMPLETED / CANCELLED / REJECTED
+    وارد Matching نمی‌شوند.
     """
 
     params = params or get_matching_params()
+
+    active_trip_passenger_ids = TripPassenger.objects.filter(
+        trip__status__in=[
+            Trip.Status.PENDING,
+            Trip.Status.ONGOING,
+        ]
+    ).values_list(
+        "passenger_id",
+        flat=True,
+    )
 
     eligible_requests = PassengerRequest.objects.filter(
         status__in=[
@@ -347,13 +366,17 @@ def create_offers_for_new_auction(auction, params=None):
             PassengerRequest.Status.MATCHED,
             PassengerRequest.Status.NO_MATCH,
         ]
+    ).exclude(
+        passenger_id__in=active_trip_passenger_ids,
     )
 
     created_offers = []
 
     for passenger_request in eligible_requests:
         offer = _create_offer_if_compatible(
-            passenger_request, auction, params
+            passenger_request,
+            auction,
+            params,
         )
 
         if offer is not None:

@@ -290,22 +290,14 @@ def complete_intent(intent: DriverIntent):
 @transaction.atomic
 def cancel_intent(intent: DriverIntent):
     """
-    لغو کردن Intent توسط راننده.
+    لغو کردن مسیر توسط راننده.
 
-    این عملیات با تکمیل Intent تفاوت دارد:
+    مسیرهای PENDING / LOCKED / ACTIVE در صورت نداشتن
+    سفر پذیرفته‌شده قابل لغو هستند.
 
-        CANCEL
-        PENDING / LOCKED / ACTIVE
-                    ↓
-                CANCELLED
-
-    در مقابل، COMPLETED فقط زمانی اتفاق می‌افتد که
-    سفر واقعی در اپ Trip به پایان رسیده باشد.
-
-    در صورت وجود Auction فعال، آن Auction نیز Expire می‌شود.
-
-    همچنین PassengerRequestهایی که فقط به این Auction وابسته بوده‌اند
-    و دیگر هیچ Offer فعالی ندارند، به NO_MATCH برمی‌گردند.
+    اگر مسافر پیشنهاد را پذیرفته باشد، مسیر دیگر قابل لغو نیست؛
+    چون برای آن یک Trip ایجاد شده و لغو مسیر به‌تنهایی باعث
+    بلاتکلیف شدن مسافر می‌شود.
     """
 
     # قفل کردن Intent برای جلوگیری از تغییر همزمان.
@@ -313,14 +305,26 @@ def cancel_intent(intent: DriverIntent):
         pk=intent.pk,
     )
 
-    # فقط Intentهای در جریان قابلیت لغو شدن دارند.
+    # فقط مسیرهای در جریان قابلیت لغو شدن دارند.
     if intent.status not in _get_active_statuses():
         raise InvalidStateTransitionError(
-            f"Intent در وضعیت «{intent.status}» قابل لغو شدن نیست. "
-            "فقط Intentهای در جریان قابل لغو هستند."
+            f"مسیر در وضعیت «{intent.status}» قابل لغو شدن نیست. "
+            "فقط مسیرهای در جریان قابل لغو هستند."
         )
 
-    # تغییر وضعیت Intent به CANCELLED.
+    # اگر مسافر پیشنهاد را پذیرفته باشد، راننده دیگر نمی‌تواند
+    # مسیر را به‌تنهایی لغو کند.
+    has_accepted_offer = AuctionOffer.objects.filter(
+        auction__driver_intent=intent,
+        status=AuctionOffer.Status.ACCEPTED,
+    ).exists()
+
+    if has_accepted_offer:
+        raise InvalidStateTransitionError(
+            "این مسیر دارای سفر پذیرفته‌شده است و دیگر قابل لغو نیست."
+        )
+
+    # تغییر وضعیت مسیر به CANCELLED.
     intent.status = DriverIntent.Status.CANCELLED
 
     intent.save(
@@ -330,14 +334,13 @@ def cancel_intent(intent: DriverIntent):
         ]
     )
 
-    # اگر Intent یک Auction فعال دارد، آن هم باید Expire شود؛
-    # وگرنه با اینکه Intent لغو شده، Auction همچنان در
-    # get_active_auctions() به مسافران جدید نشان داده می‌شود.
+    # اگر مسیر یک Auction فعال دارد، آن هم باید Expire شود؛
+    # وگرنه با اینکه مسیر لغو شده، Auction همچنان فعال می‌ماند.
     auction = getattr(intent, "auction", None)
 
     if auction is not None and auction.status == auction.Status.ACTIVE:
 
-        # درخواست‌هایی که برای این Auction Offer دریافت کرده‌اند.
+        # درخواست‌هایی که برای این Auction پیشنهاد دریافت کرده‌اند.
         affected_request_ids = list(
             AuctionOffer.objects.filter(
                 auction=auction,
@@ -349,8 +352,8 @@ def cancel_intent(intent: DriverIntent):
 
         expire_auction(auction)
 
-        # وضعیت PassengerRequest فقط زمانی NO_MATCH می‌شود
-        # که دیگر هیچ Offer فعال/در انتظار دیگری نداشته باشد.
+        # اگر PassengerRequest دیگر هیچ پیشنهاد فعالی نداشته باشد،
+        # دوباره به NO_MATCH برمی‌گردد.
         for request_id in affected_request_ids:
 
             if request_id is None:

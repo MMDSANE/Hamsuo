@@ -215,21 +215,22 @@ def complete_trip(trip):
             discount_percent=auction.discount_percent,
         )
 
-        request_ids = list(
-            trip.trip_passengers
-            .filter(
-                auction_offer__passenger_request__status=PassengerRequest.Status.ACCEPTED,
-            )
-            .values_list(
-                "auction_offer__passenger_request_id",
+        passenger_ids = list(
+            trip.trip_passengers.values_list(
+                "passenger_id",
                 flat=True,
             )
         )
 
-        if request_ids:
+        if passenger_ids:
             PassengerRequest.objects.filter(
-                id__in=request_ids,
-                status=PassengerRequest.Status.ACCEPTED,
+                passenger_id__in=passenger_ids,
+                status__in=[
+                    PassengerRequest.Status.PENDING,
+                    PassengerRequest.Status.MATCHED,
+                    PassengerRequest.Status.NO_MATCH,
+                    PassengerRequest.Status.ACCEPTED,
+                ],
             ).update(
                 status=PassengerRequest.Status.COMPLETED,
                 updated_at=timezone.now(),
