@@ -29,6 +29,7 @@ from .serializers import TripSerializer, AdminTripSerializer
 from .services import (
     complete_trip,
     start_trip,
+    cancel_trip,
     get_admin_trip_report,
 )
 
@@ -231,6 +232,77 @@ class CompleteTripView(APIView):
             status=status.HTTP_200_OK,
         )
 
+# برای مواقعی که یکی از دو طرف برای سفر پشیمان شدند
+class CancelTripView(APIView):
+    """
+    POST /api/trip/cancel/
+
+    راننده یا مسافر می‌تواند سفر فعلی را لغو کند.
+    """
+
+    permission_classes = [IsAuthenticated, IsDriverOrPassenger]
+
+    def post(self, request):
+        if request.user.role == "driver":
+            trip = (
+                Trip.objects
+                .filter(
+                    driver=request.user,
+                    status__in=[
+                        Trip.Status.PENDING,
+                        Trip.Status.ONGOING,
+                    ],
+                )
+                .first()
+            )
+
+        elif request.user.role == "passenger":
+            trip = (
+                Trip.objects
+                .filter(
+                    trip_passengers__passenger=request.user,
+                    status__in=[
+                        Trip.Status.PENDING,
+                        Trip.Status.ONGOING,
+                    ],
+                )
+                .first()
+            )
+
+        else:
+            return Response(
+                {"detail": "This role cannot cancel a trip."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if not trip:
+            return Response(
+                {"detail": "No active trip found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        try:
+            trip = cancel_trip(
+                trip=trip,
+                user=request.user,
+            )
+
+        except PermissionError as exc:
+            return Response(
+                {"detail": str(exc)},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        except ValueError as exc:
+            return Response(
+                {"detail": str(exc)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(
+            TripSerializer(trip).data,
+            status=status.HTTP_200_OK,
+        )
 
 # ============================================================
 # Admin Trip Report

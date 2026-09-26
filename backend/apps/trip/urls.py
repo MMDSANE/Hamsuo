@@ -5,6 +5,7 @@ from .views import (
     CompleteTripView,
     CurrentTripView,
     StartTripView,
+    CancelTripView,
 )
 
 urlpatterns = [
@@ -23,6 +24,13 @@ urlpatterns = [
         CompleteTripView.as_view(),
         name="complete-trip",
     ),
+
+    path(
+        "cancel/",
+        CancelTripView.as_view(),
+        name="cancel-trip",
+    ),
+
     path(
         "admin/list/",
         AdminTripReportView.as_view(),

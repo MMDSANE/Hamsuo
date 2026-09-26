@@ -40,6 +40,8 @@ from apps.settlement.services import (
     create_settlement_for_trip,
 )
 from realtime.services import notify_driver, notify_passenger
+from apps.auction.services import expire_auction
+from apps.intent.models import DriverIntent
 
 # ============================================================
 # Trip Creation
@@ -249,6 +251,120 @@ def complete_trip(trip):
             {
                 "trip_id": str(trip.id),
                 "final_fare": str(trip.final_fare),
+            },
+        )
+
+    return trip
+
+# برای مواقعی که یکی از دو طرف برای سفر پشیمان شدند
+@transaction.atomic
+def cancel_trip(trip, user):
+    """
+    لغو Trip توسط Driver یا Passenger.
+
+    هرکدام از طرفین که Trip را لغو کند،
+    طرف مقابل از طریق Realtime مطلع می‌شود.
+    """
+
+    trip = (
+        Trip.objects
+        .select_for_update()
+        .get(pk=trip.pk)
+    )
+
+    if trip.status != Trip.Status.PENDING:
+        raise ValueError(
+            "فقط سفرهای در انتظار شروع قابل لغو هستند، سفر شروع شده لغو نمی‌گردد."
+        )
+
+    # مشخص کردن نقش درخواست‌کننده
+    if trip.driver_id == user.id:
+        cancelled_by = "driver"
+
+    elif trip.trip_passengers.filter(
+        passenger_id=user.id
+    ).exists():
+        cancelled_by = "passenger"
+
+    else:
+        raise PermissionError(
+            "شما در این سفر حضور ندارید."
+        )
+
+    # لغو Trip
+    trip.status = Trip.Status.CANCELLED
+    trip.ended_at = timezone.now()
+
+    trip.save(
+        update_fields=[
+            "status",
+            "ended_at",
+            "updated_at",
+        ]
+    )
+
+    # لغو PassengerRequestهای مربوط به این سفر
+    passenger_ids = list(
+        trip.trip_passengers.values_list(
+            "passenger_id",
+            flat=True,
+        )
+    )
+
+    if passenger_ids:
+        PassengerRequest.objects.filter(
+            passenger_id__in=passenger_ids,
+            status__in=[
+                PassengerRequest.Status.PENDING,
+                PassengerRequest.Status.MATCHED,
+                PassengerRequest.Status.NO_MATCH,
+                PassengerRequest.Status.ACCEPTED,
+            ],
+        ).update(
+            status=PassengerRequest.Status.CANCELLED,
+            updated_at=timezone.now(),
+        )
+
+    # لغو Intent و Auction مربوط به سفر
+    if trip.auction_id:
+        auction = trip.auction
+        intent = auction.driver_intent
+
+        if intent.status in (
+            DriverIntent.Status.PENDING,
+            DriverIntent.Status.LOCKED,
+            DriverIntent.Status.ACTIVE,
+        ):
+            intent.status = DriverIntent.Status.CANCELLED
+            intent.save(
+                update_fields=[
+                    "status",
+                    "updated_at",
+                ]
+            )
+
+        if auction.status == auction.Status.ACTIVE:
+            expire_auction(auction)
+
+    # اطلاع به طرف مقابل
+    if cancelled_by == "driver":
+        for passenger_id in passenger_ids:
+            notify_passenger(
+                passenger_id,
+                "trip.cancelled",
+                {
+                    "trip_id": str(trip.id),
+                    "cancelled_by": "driver",
+                },
+            )
+
+    else:
+        notify_driver(
+            trip.driver_id,
+            "trip.cancelled",
+            {
+                "trip_id": str(trip.id),
+                "cancelled_by": "passenger",
             },
         )
 
