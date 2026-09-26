@@ -17,8 +17,11 @@ View فقط این توابع را صدا می‌زند.
 
 from django.db import transaction
 from django.utils import timezone
-from apps.auction.services import create_auction, expire_auction
+
 from apps.accounts.models import User
+from apps.auction.models import AuctionOffer
+from apps.auction.services import create_auction, expire_auction
+from apps.matching.models import PassengerRequest
 from apps.policy.services import (
     get_min_driver_rating,
     get_min_trip_distance_meters,
@@ -28,8 +31,8 @@ from core.exceptions import (
     InvalidStateTransitionError,
 )
 from core.utils import haversine_meters
+
 from .models import DriverIntent, LockedDestination
-from apps.matching.models import PassengerRequest
 
 
 # ---------------------------------------------------------------------------
@@ -44,8 +47,6 @@ from apps.matching.models import PassengerRequest
 def _get_active_statuses():
     """
     وضعیت‌هایی که یعنی راننده در حال حاضر یک Intent «در جریان» دارد.
-
-    این تابع کمکی برای جلوگیری از تکرار کد در چند جای این فایل است.
     """
 
     return [
@@ -55,7 +56,11 @@ def _get_active_statuses():
     ]
 
 
-def create_driver_intent(driver, origin_point, destination_point):
+def create_driver_intent(
+    driver,
+    origin_point,
+    destination_point,
+):
     """
     ایجاد Intent جدید برای راننده.
 
@@ -72,10 +77,11 @@ def create_driver_intent(driver, origin_point, destination_point):
     if driver.driver_profile.rating < get_min_driver_rating():
         raise EligibilityError(
             "امتیاز راننده برای ثبت این نوع سفر کافی نیست. "
-            f"حداقل امتیاز موردنیاز {get_min_driver_rating().normalize():f} از 5 است."
+            f"حداقل امتیاز موردنیاز "
+            f"{get_min_driver_rating().normalize():f} از 5 است."
         )
 
-    # شماره تلفن راننده نیز باید تأیید شده باشد.
+    # شماره تلفن راننده باید تأیید شده باشد.
     if not driver.is_phone_verified:
         raise EligibilityError(
             "شماره تلفن راننده تایید نشده است و نمی‌تواند Intent ایجاد کند."
@@ -90,7 +96,8 @@ def create_driver_intent(driver, origin_point, destination_point):
     # جلوگیری از ثبت مسیرهای بسیار کوتاه.
     if distance_meters < get_min_trip_distance_meters():
         raise EligibilityError(
-            "فاصله مبدأ تا مقصد بسیار کم است و قابل ثبت به‌عنوان Intent نیست."
+            "فاصله مبدأ تا مقصد بسیار کم است و قابل ثبت "
+            "به‌عنوان Intent نیست."
         )
 
     # هر راننده در هر لحظه فقط می‌تواند یک Intent در جریان داشته باشد.
@@ -101,10 +108,10 @@ def create_driver_intent(driver, origin_point, destination_point):
 
     if has_active_intent:
         raise EligibilityError(
-            "شما در حال حاضر یک Intent فعال دارید و نمی‌توانید Intent جدید ثبت کنید."
+            "شما در حال حاضر یک Intent فعال دارید و "
+            "نمی‌توانید Intent جدید ثبت کنید."
         )
 
-    # ایجاد Intent در وضعیت اولیه PENDING.
     return DriverIntent.objects.create(
         driver=driver,
         origin_point=origin_point,
@@ -121,19 +128,19 @@ def lock_destination(intent: DriverIntent):
     این عملیات Atomic است تا ایجاد LockedDestination و تغییر وضعیت
     Intent همیشه با هم انجام شوند.
 
-    select_for_update نیز از Race Condition در درخواست‌های همزمان جلوگیری می‌کند.
+    select_for_update نیز از Race Condition در درخواست‌های همزمان
+    جلوگیری می‌کند.
     """
 
-    # قفل کردن ردیف Intent در سطح دیتابیس.
     intent = DriverIntent.objects.select_for_update().get(
-        pk=intent.pk
+        pk=intent.pk,
     )
 
     # فقط Intentهای PENDING قابلیت Lock شدن دارند.
     if intent.status != DriverIntent.Status.PENDING:
         raise InvalidStateTransitionError(
             f"Intent در وضعیت «{intent.status}» قابل Lock شدن نیست. "
-            f"فقط Intentهای PENDING قابل Lock هستند."
+            "فقط Intentهای PENDING قابل Lock هستند."
         )
 
     # جلوگیری از ایجاد Lock تکراری.
@@ -173,32 +180,33 @@ def check_eligibility(intent: DriverIntent) -> bool:
     # Intent باید در وضعیت LOCKED باشد.
     if intent.status != DriverIntent.Status.LOCKED:
         raise InvalidStateTransitionError(
-            f"Intent در وضعیت «{intent.status}» قابل بررسی Eligibility نیست. "
-            f"فقط Intentهای LOCKED قابل بررسی هستند."
+            f"Intent در وضعیت «{intent.status}» قابل بررسی "
+            "Eligibility نیست. فقط Intentهای LOCKED قابل بررسی هستند."
         )
 
     # راننده باید شماره تلفن تأییدشده داشته باشد.
     if not intent.driver.is_phone_verified:
         raise EligibilityError(
-            "شماره تلفن راننده تایید نشده است و Intent نمی‌تواند فعال شود."
+            "شماره تلفن راننده تایید نشده است و "
+            "Intent نمی‌تواند فعال شود."
         )
 
-    # راننده باید حداقل امتیاز 4 از 5 داشته باشد.
+    # راننده باید حداقل امتیاز موردنیاز را داشته باشد.
     if intent.driver.driver_profile.rating < get_min_driver_rating():
         raise EligibilityError(
             "امتیاز راننده برای ثبت این نوع سفر کافی نیست. "
-            f"حداقل امتیاز موردنیاز {get_min_driver_rating().normalize():f} از 5 است."
+            f"حداقل امتیاز موردنیاز "
+            f"{get_min_driver_rating().normalize():f} از 5 است."
         )
 
-    # در صورت عبور از تمام بررسی‌ها، Intent واجد شرایط است.
     return True
 
 
 @transaction.atomic
 def activate_intent(
-        intent: DriverIntent,
-        discount_percent: float,
-        duration_minutes: int | None = None,
+    intent: DriverIntent,
+    discount_percent: float,
+    duration_minutes: int | None = None,
 ):
     """
     مرحله ۴: فعال‌سازی Intent و ایجاد Auction.
@@ -215,22 +223,11 @@ def activate_intent(
 
     اگر ساخت Auction به هر دلیلی شکست بخورد، تغییر وضعیت Intent نیز
     Rollback می‌شود و Intent در وضعیت LOCKED باقی می‌ماند.
-
-    Args:
-        intent:
-            Intent موردنظر برای فعال‌سازی.
-
-        discount_percent:
-            درصد تخفیفی که راننده برای Auction تعیین کرده است.
-
-        duration_minutes:
-            مدت فعال بودن Auction.
-            اگر None باشد، create_auction مقدار پیش‌فرض خودش را استفاده می‌کند.
     """
 
     # قفل کردن Intent برای جلوگیری از فعال‌سازی همزمان.
     intent = DriverIntent.objects.select_for_update().get(
-        pk=intent.pk
+        pk=intent.pk,
     )
 
     # بررسی Eligibility قبل از فعال‌سازی.
@@ -247,16 +244,12 @@ def activate_intent(
     )
 
     # بعد از فعال شدن Intent، Auction مربوط به آن ساخته می‌شود.
-    #
-    # چون این تابع داخل transaction.atomic قرار دارد،
-    # اگر create_auction خطا بدهد، تغییر وضعیت Intent نیز Rollback می‌شود.
     create_auction(
         driver_intent=intent,
         discount_percent=discount_percent,
         duration_minutes=duration_minutes,
     )
 
-    # Intent فعال‌شده را برمی‌گردانیم.
     return intent
 
 
@@ -271,14 +264,14 @@ def complete_intent(intent: DriverIntent):
 
     # قفل کردن Intent برای جلوگیری از تغییر همزمان.
     intent = DriverIntent.objects.select_for_update().get(
-        pk=intent.pk
+        pk=intent.pk,
     )
 
     # فقط Intentهای ACTIVE قابلیت تکمیل شدن دارند.
     if intent.status != DriverIntent.Status.ACTIVE:
         raise InvalidStateTransitionError(
             f"Intent در وضعیت «{intent.status}» قابل تکمیل شدن نیست. "
-            f"فقط Intentهای ACTIVE قابل تکمیل هستند."
+            "فقط Intentهای ACTIVE قابل تکمیل هستند."
         )
 
     # تغییر وضعیت به COMPLETED.
@@ -308,18 +301,23 @@ def cancel_intent(intent: DriverIntent):
 
     در مقابل، COMPLETED فقط زمانی اتفاق می‌افتد که
     سفر واقعی در اپ Trip به پایان رسیده باشد.
+
+    در صورت وجود Auction فعال، آن Auction نیز Expire می‌شود.
+
+    همچنین PassengerRequestهایی که فقط به این Auction وابسته بوده‌اند
+    و دیگر هیچ Offer فعالی ندارند، به NO_MATCH برمی‌گردند.
     """
 
     # قفل کردن Intent برای جلوگیری از تغییر همزمان.
     intent = DriverIntent.objects.select_for_update().get(
-        pk=intent.pk
+        pk=intent.pk,
     )
 
     # فقط Intentهای در جریان قابلیت لغو شدن دارند.
     if intent.status not in _get_active_statuses():
         raise InvalidStateTransitionError(
             f"Intent در وضعیت «{intent.status}» قابل لغو شدن نیست. "
-            f"فقط Intentهای در جریان قابل لغو هستند."
+            "فقط Intentهای در جریان قابل لغو هستند."
         )
 
     # تغییر وضعیت Intent به CANCELLED.
@@ -335,19 +333,53 @@ def cancel_intent(intent: DriverIntent):
     # اگر Intent یک Auction فعال دارد، آن هم باید Expire شود؛
     # وگرنه با اینکه Intent لغو شده، Auction همچنان در
     # get_active_auctions() به مسافران جدید نشان داده می‌شود.
-    if hasattr(intent, "auction") and intent.auction.status == intent.auction.Status.ACTIVE:
-        expire_auction(intent.auction)
+    auction = getattr(intent, "auction", None)
 
-    PassengerRequest.objects.filter(
-        matched_auction__driver_intent=intent,
-        status=PassengerRequest.Status.MATCHED,
-    ).update(
-        status=PassengerRequest.Status.NO_MATCH,
-        matched_auction=None,
-        compatibility_score=None,
-    )
+    if auction is not None and auction.status == auction.Status.ACTIVE:
 
-    return intent
+        # درخواست‌هایی که برای این Auction Offer دریافت کرده‌اند.
+        affected_request_ids = list(
+            AuctionOffer.objects.filter(
+                auction=auction,
+            ).values_list(
+                "passenger_request_id",
+                flat=True,
+            ).distinct()
+        )
+
+        expire_auction(auction)
+
+        # وضعیت PassengerRequest فقط زمانی NO_MATCH می‌شود
+        # که دیگر هیچ Offer فعال/در انتظار دیگری نداشته باشد.
+        for request_id in affected_request_ids:
+
+            if request_id is None:
+                continue
+
+            passenger_request = PassengerRequest.objects.filter(
+                pk=request_id,
+                status=PassengerRequest.Status.MATCHED,
+            ).first()
+
+            if passenger_request is None:
+                continue
+
+            has_other_active_offer = AuctionOffer.objects.filter(
+                passenger_request=passenger_request,
+                status=AuctionOffer.Status.PENDING,
+            ).exclude(
+                auction=auction,
+            ).exists()
+
+            if not has_other_active_offer:
+                passenger_request.status = PassengerRequest.Status.NO_MATCH
+
+                passenger_request.save(
+                    update_fields=[
+                        "status",
+                        "updated_at",
+                    ]
+                )
 
     return intent
 
@@ -367,12 +399,16 @@ def get_active_intent_for_driver(driver):
 
 @transaction.atomic
 def create_and_activate_intent(
-        driver,
-        origin_point,
-        destination_point,
-        discount_percent,
-        duration_minutes=None,
+    driver,
+    origin_point,
+    destination_point,
+    discount_percent,
+    duration_minutes=None,
 ):
+    """
+    ایجاد، Lock و فعال‌سازی Intent در یک جریان کامل.
+    """
+
     intent = create_driver_intent(
         driver=driver,
         origin_point=origin_point,

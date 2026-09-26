@@ -2,23 +2,21 @@
 Matching Services
 =================
 
-این فایل مسئول تمام Business Logic مربوط به Matching است.
+Business Logic مربوط به Matching.
 
 در معماری Hamsuo:
 
     PassengerRequest
           ↓
-    get_active_auctions()
+    Active Auctions
           ↓
-    Active Auction
+    Route Overlap
           ↓
-    auction.driver_intent
+    Compatibility Score
           ↓
-    route_overlap()
+    چند Match معتبر
           ↓
-    compatibility_score()
-          ↓
-    بهترین Auction
+    AuctionOffer برای هر Match
           ↓
     Passenger تصمیم می‌گیرد:
         Accept / Reject
@@ -28,10 +26,7 @@ Matching Services
     Driver درصد تخفیف را تعیین می‌کند.
     Passenger هیچ قیمت جدیدی پیشنهاد نمی‌دهد.
 
-Matching فقط بهترین Auction را برای PassengerRequest پیدا می‌کند.
-
-ثبت تصمیم نهایی Passenger درباره Auction
-در Auction Service انجام می‌شود.
+هر PassengerRequest می‌تواند چند AuctionOffer داشته باشد.
 """
 
 from core.exceptions import (
@@ -42,48 +37,35 @@ from core.exceptions import (
 from core.utils import haversine_meters
 
 from apps.accounts.models import User
+from apps.auction.models import AuctionOffer
 from apps.auction.services import get_active_auctions
 from apps.policy.services import get_matching_params
 
 from .models import PassengerRequest
 
-# ---------------------------------------------------------------------------
-# پارامترهای Matching
-# ---------------------------------------------------------------------------
-# آستانه‌های فاصله، حداقل امتیاز و وزن‌ها از اپ policy خوانده می‌شوند
-# (get_matching_params) و یک‌بار برای هر درخواست در find_best_match گرفته می‌شوند.
-# ---------------------------------------------------------------------------
-
 
 def _distance_point_to_segment_meters(
-        point,
-        seg_start,
-        seg_end,
+    point,
+    seg_start,
+    seg_end,
 ):
     """
     محاسبه تقریبی فاصله یک نقطه از مسیر Driver.
 
     در MVP مسیر Driver به صورت خط مستقیم بین Origin و Destination
     در نظر گرفته می‌شود.
-
-    در مراحل بعدی می‌توان این منطق را با Routing واقعی
-    یا محاسبات دقیق‌تر PostGIS جایگزین کرد.
     """
 
-    # فاصله نقطه تا مبدأ Driver
     dist_to_start = haversine_meters(
         point,
         seg_start,
     )
 
-    # فاصله نقطه تا مقصد Driver
     dist_to_end = haversine_meters(
         point,
         seg_end,
     )
 
-    # در نسخه MVP نزدیک‌ترین سر مسیر را به عنوان
-    # فاصله تقریبی از مسیر در نظر می‌گیریم.
     return min(
         dist_to_start,
         dist_to_end,
@@ -91,12 +73,12 @@ def _distance_point_to_segment_meters(
 
 
 def route_overlap(
-        passenger_request: PassengerRequest,
-        driver_intent,
-        params=None,
+    passenger_request: PassengerRequest,
+    driver_intent,
+    params=None,
 ) -> bool:
     """
-    بررسی می‌کند آیا مسیر Passenger با مسیر Driver سازگار است یا خیر.
+    بررسی سازگاری مسیر Passenger و Driver.
 
     قوانین فعلی MVP:
 
@@ -104,14 +86,12 @@ def route_overlap(
         2. مقصد Passenger باید به مقصد Driver نزدیک باشد.
     """
 
-    # فاصله مبدأ Passenger تا مسیر Driver
     origin_distance = _distance_point_to_segment_meters(
         passenger_request.origin_point,
         driver_intent.origin_point,
         driver_intent.destination_point,
     )
 
-    # فاصله مقصد Passenger تا مقصد Driver
     destination_distance = haversine_meters(
         passenger_request.destination_point,
         driver_intent.destination_point,
@@ -119,22 +99,19 @@ def route_overlap(
 
     params = params or get_matching_params()
 
-    # هر دو شرط باید برقرار باشند.
     return (
-            origin_distance <= params.max_origin_distance_meters
-            and destination_distance <= params.max_destination_distance_meters
+        origin_distance <= params.max_origin_distance_meters
+        and destination_distance <= params.max_destination_distance_meters
     )
 
 
 def compatibility_score(
-        passenger_request: PassengerRequest,
-        driver_intent,
-        params=None,
+    passenger_request: PassengerRequest,
+    driver_intent,
+    params=None,
 ) -> float:
     """
-    محاسبه امتیاز سازگاری مسیر Passenger و Driver.
-
-    خروجی بین 0 و 1 است.
+    محاسبه Compatibility Score.
 
     وزن‌ها:
 
@@ -142,14 +119,12 @@ def compatibility_score(
         Destination → 60٪
     """
 
-    # فاصله مبدأ Passenger از مسیر Driver
     origin_distance = _distance_point_to_segment_meters(
         passenger_request.origin_point,
         driver_intent.origin_point,
         driver_intent.destination_point,
     )
 
-    # فاصله مقصد Passenger تا مقصد Driver
     destination_distance = haversine_meters(
         passenger_request.destination_point,
         driver_intent.destination_point,
@@ -157,31 +132,27 @@ def compatibility_score(
 
     params = params or get_matching_params()
 
-    # تبدیل فاصله Origin به امتیاز
     origin_score = max(
         0.0,
         1 - (
-                origin_distance
-                / params.max_origin_distance_meters
+            origin_distance
+            / params.max_origin_distance_meters
         ),
     )
 
-    # تبدیل فاصله Destination به امتیاز
     destination_score = max(
         0.0,
         1 - (
-                destination_distance
-                / params.max_destination_distance_meters
+            destination_distance
+            / params.max_destination_distance_meters
         ),
     )
 
-    # مقصد اهمیت بیشتری دارد.
     final_score = (
-            origin_score * params.origin_weight
-            + destination_score * params.destination_weight
+        origin_score * params.origin_weight
+        + destination_score * params.destination_weight
     )
 
-    # نگه داشتن سه رقم اعشار
     return round(
         final_score,
         3,
@@ -189,46 +160,39 @@ def compatibility_score(
 
 
 def create_passenger_request(
-        passenger,
-        origin_point,
-        destination_point,
+    passenger,
+    origin_point,
+    destination_point,
 ) -> PassengerRequest:
     """
     ایجاد PassengerRequest جدید.
 
-    هر Passenger در هر لحظه فقط می‌تواند یک Request
-    در جریان داشته باشد.
+    نکته:
 
-    وضعیت‌های PENDING / MATCHED / ACCEPTED
-    به معنی وجود یک Request فعال هستند.
+    MATCHED دیگر به معنی Trip فعال نیست.
+    بنابراین وجود Requestهای MATCHED مانع ایجاد Request جدید نیست.
 
-    Matching در find_best_match() انجام می‌شود.
+    تنها ACCEPTED به معنی این است که Passenger یک Match را
+    پذیرفته و وارد جریان Trip شده است.
     """
 
-    # فقط Passenger می‌تواند PassengerRequest ایجاد کند.
     if passenger.role != User.Role.PASSENGER:
         raise BusinessLogicError(
             "فقط کاربران با نقش passenger می‌توانند درخواست ثبت کنند."
         )
 
-    # بررسی می‌کنیم Passenger از قبل Request در جریان دارد یا نه.
-    has_active_request = PassengerRequest.objects.filter(
+    # فقط زمانی جلوی Request جدید را می‌گیریم که Passenger
+    # واقعاً یک Request پذیرفته‌شده داشته باشد.
+    has_accepted_request = PassengerRequest.objects.filter(
         passenger=passenger,
-        status__in=[
-            PassengerRequest.Status.PENDING,
-            PassengerRequest.Status.MATCHED,
-            PassengerRequest.Status.ACCEPTED,
-        ],
+        status=PassengerRequest.Status.ACCEPTED,
     ).exists()
 
-    # جلوگیری از ایجاد چند Request همزمان.
-    if has_active_request:
+    if has_accepted_request:
         raise BusinessLogicError(
-            "شما در حال حاضر یک درخواست فعال دارید. "
-            "لطفاً تا تعیین وضغیت درخواست فعلی صبر کنید."
+            "شما در حال حاضر یک سفر پذیرفته‌شده دارید."
         )
 
-    # ایجاد Request جدید در وضعیت PENDING.
     return PassengerRequest.objects.create(
         passenger=passenger,
         origin_point=origin_point,
@@ -237,107 +201,99 @@ def create_passenger_request(
     )
 
 
-def find_best_match(
-        passenger_request: PassengerRequest,
+def find_matches(
+    passenger_request: PassengerRequest,
 ) -> PassengerRequest:
     """
-    پیدا کردن بهترین Auction فعال برای PassengerRequest.
+    پیدا کردن تمام Auctionهای سازگار با PassengerRequest.
 
-    جریان:
+    برخلاف نسخه قبلی، فقط بهترین Auction انتخاب نمی‌شود.
+
+    برای هر Auction معتبر یک AuctionOffer ساخته می‌شود.
+
+    نتیجه:
 
         PassengerRequest
-              ↓
-        Active Auctions
-              ↓
-        Route Overlap
-              ↓
-        Compatibility Score
-              ↓
-        Best Auction
-              ↓
-        Passenger تصمیم می‌گیرد
+            ├── AuctionOffer 1
+            ├── AuctionOffer 2
+            ├── AuctionOffer 3
+            └── ...
 
-    این تابع فقط Matching را انجام می‌دهد.
-
-    هیچ AuctionOfferای ایجاد نمی‌کند و هیچ Accept/Rejectای
-    ثبت نمی‌کند.
+    Matchهای قبلی دوباره ساخته نمی‌شوند.
     """
 
-    # فقط درخواست‌های PENDING می‌توانند وارد Matching شوند.
-    if passenger_request.status != PassengerRequest.Status.PENDING:
+    if passenger_request.status not in [
+        PassengerRequest.Status.PENDING,
+        PassengerRequest.Status.MATCHED,
+        PassengerRequest.Status.NO_MATCH,
+    ]:
         raise InvalidStateTransitionError(
             f"درخواست در وضعیت «{passenger_request.status}» "
-            "قابل بررسی مجدد نیست."
+            "قابل Matching نیست."
         )
 
-    # دریافت Auctionهای فعال از Auction Service
     active_auctions = get_active_auctions()
-
-    # پارامترهای Matching یک‌بار از Policy خوانده می‌شوند.
     params = get_matching_params()
 
-    # در ابتدا هیچ Auctionای انتخاب نشده است.
-    best_auction = None
+    created_offers = []
 
-    # بهترین امتیاز فعلاً صفر است.
-    best_score = 0.0
-
-    # بررسی تمام Auctionهای فعال
     for auction in active_auctions:
 
-        # مسیر Driver از DriverIntent مربوط به Auction گرفته می‌شود.
         intent = auction.driver_intent
 
-        # مرحله اول: بررسی هم‌پوشانی مسیر
         if not route_overlap(
-                passenger_request,
-                intent,
-                params,
+            passenger_request,
+            intent,
+            params,
         ):
             continue
 
-        # مرحله دوم: محاسبه Compatibility Score
         score = compatibility_score(
             passenger_request,
             intent,
             params,
         )
 
-        # مرحله سوم: انتخاب بهترین Auction
-        if score > best_score:
-            best_score = score
-            best_auction = auction
+        if score < params.min_acceptable_score:
+            continue
 
-    # اگر Auction مناسب پیدا شد
-    if (
-            best_auction is not None
-            and best_score >= params.min_acceptable_score
-    ):
-        # ثبت بهترین Auction روی PassengerRequest
-        passenger_request.matched_auction = best_auction
+        # اگر قبلاً برای همین Passenger و Auction Offer وجود دارد،
+        # دوباره ساخته نمی‌شود.
+        offer = AuctionOffer.objects.filter(
+            auction=auction,
+            passenger=passenger_request.passenger,
+            passenger_request=passenger_request,
+        ).first()
 
-        # ذخیره امتیاز Matching
-        passenger_request.compatibility_score = best_score
+        if offer is not None:
+            continue
 
-        # تغییر وضعیت به MATCHED
-        passenger_request.status = PassengerRequest.Status.MATCHED
-
-        # ذخیره نتیجه Matching
-        passenger_request.save(
-            update_fields=[
-                "matched_auction",
-                "compatibility_score",
-                "status",
-                "updated_at",
-            ]
+        offer = AuctionOffer.objects.create(
+            auction=auction,
+            passenger=passenger_request.passenger,
+            passenger_request=passenger_request,
+            compatibility_score=score,
+            status=AuctionOffer.Status.PENDING,
         )
 
-    # اگر Auction مناسبی پیدا نشد
-    else:
-        # تغییر وضعیت به NO_MATCH
-        passenger_request.status = PassengerRequest.Status.NO_MATCH
+        created_offers.append(offer)
 
-        # ذخیره نتیجه
+    # اگر حداقل یک Match وجود داشته باشد،
+    # Request در وضعیت MATCHED قرار می‌گیرد.
+    if passenger_request.auction_offers.exists():
+        if passenger_request.status != PassengerRequest.Status.MATCHED:
+            passenger_request.status = PassengerRequest.Status.MATCHED
+            passenger_request.save(
+                update_fields=[
+                    "status",
+                    "updated_at",
+                ]
+            )
+
+    # اگر هیچ Matchای وجود نداشته باشد،
+    # Request به NO_MATCH می‌رود.
+    elif passenger_request.status == PassengerRequest.Status.PENDING:
+        passenger_request.status = PassengerRequest.Status.NO_MATCH
         passenger_request.save(
             update_fields=[
                 "status",
@@ -349,20 +305,14 @@ def find_best_match(
 
 
 def cancel_request(
-        passenger_request: PassengerRequest,
+    passenger_request: PassengerRequest,
 ) -> PassengerRequest:
     """
-    لغو PassengerRequest توسط Passenger.
+    لغو کامل PassengerRequest توسط Passenger.
 
-    درخواست‌های ACCEPTED و CANCELLED قابل لغو مجدد نیستند.
-
-    نکته:
-
-        لغو PassengerRequest با Accept/Reject Auction متفاوت است.
-        تصمیم Auction در Auction Service مدیریت می‌شود.
+    Reject کردن یک AuctionOffer با لغو کل Request متفاوت است.
     """
 
-    # بررسی وضعیت‌های غیرقابل لغو
     if passenger_request.status in [
         PassengerRequest.Status.ACCEPTED,
         PassengerRequest.Status.CANCELLED,
@@ -372,10 +322,8 @@ def cancel_request(
             "قابل لغو نیست."
         )
 
-    # تغییر وضعیت به CANCELLED
     passenger_request.status = PassengerRequest.Status.CANCELLED
 
-    # ذخیره تغییر
     passenger_request.save(
         update_fields=[
             "status",

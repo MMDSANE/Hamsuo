@@ -84,6 +84,7 @@ class AuctionOffer(models.Model):
     """
 
     class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
         ACCEPTED = "accepted", "Accepted"
         REJECTED = "rejected", "Rejected"
 
@@ -106,10 +107,10 @@ class AuctionOffer(models.Model):
         limit_choices_to={"role": "passenger"},
     )
 
-    passenger_request = models.OneToOneField(
+    passenger_request = models.ForeignKey(
         "matching.PassengerRequest",
         on_delete=models.PROTECT,
-        related_name="auction_offer",
+        related_name="auction_offers",
         null=True,
         blank=True,
     )
@@ -136,8 +137,8 @@ class AuctionOffer(models.Model):
         ]
         constraints = [
             models.UniqueConstraint(
-                fields=["auction", "passenger"],
-                name="unique_offer_per_passenger",
+                fields=["auction", "passenger_request"],
+                name="unique_offer_per_request",
             )
         ]
 

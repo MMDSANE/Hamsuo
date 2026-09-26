@@ -23,11 +23,11 @@ class PassengerRequestCreateView(APIView):
 
     POST /api/matching/request/
 
-    بعد از پیدا شدن بهترین Auction، فقط نتیجه Matching
-    روی PassengerRequest ذخیره می‌شود.
+    بعد از پیدا شدن تمام Auctionهای سازگار،
+    نتیجه Matching روی PassengerRequest ذخیره می‌شود.
 
-    Passenger در مرحله بعد می‌تواند Auction را از طریق
-    Auction API قبول یا رد کند.
+    Passenger در مرحله بعد می‌تواند هر AuctionOffer
+    را از طریق Auction API قبول یا رد کند.
     """
 
     permission_classes = [IsAuthenticated, IsPassenger]
@@ -54,8 +54,8 @@ class PassengerRequestCreateView(APIView):
                 destination_point=destination_point,
             )
 
-            # پیدا کردن بهترین Auction فعال
-            passenger_request = services.find_best_match(
+            # پیدا کردن تمام Auctionهای سازگار
+            passenger_request = services.find_matches(
                 passenger_request,
             )
 
@@ -94,7 +94,6 @@ class PassengerRequestAcceptView(APIView):
 
     def post(self, request):
 
-        # دریافت شناسه درخواست
         request_id = request.data.get("request_id")
 
         if not request_id:
@@ -103,7 +102,6 @@ class PassengerRequestAcceptView(APIView):
                 status=http_status.HTTP_400_BAD_REQUEST,
             )
 
-        # فقط درخواست متعلق به Passenger فعلی قابل دسترسی است.
         try:
             passenger_request = PassengerRequest.objects.get(
                 pk=request_id,
@@ -115,12 +113,10 @@ class PassengerRequestAcceptView(APIView):
                 status=http_status.HTTP_404_NOT_FOUND,
             )
 
-        # ثبت پذیرش Match
         passenger_request = services.accept_match(
             passenger_request,
         )
 
-        # Serialize نتیجه
         output = PassengerRequestSerializer(
             passenger_request,
         )
@@ -149,7 +145,6 @@ class PassengerRequestRejectView(APIView):
 
     def post(self, request):
 
-        # دریافت شناسه درخواست
         request_id = request.data.get("request_id")
 
         if not request_id:
@@ -158,7 +153,6 @@ class PassengerRequestRejectView(APIView):
                 status=http_status.HTTP_400_BAD_REQUEST,
             )
 
-        # پیدا کردن درخواست متعلق به Passenger فعلی
         try:
             passenger_request = PassengerRequest.objects.get(
                 pk=request_id,
@@ -170,12 +164,10 @@ class PassengerRequestRejectView(APIView):
                 status=http_status.HTTP_404_NOT_FOUND,
             )
 
-        # ثبت Reject
         passenger_request = services.reject_match(
             passenger_request,
         )
 
-        # Serialize نتیجه
         output = PassengerRequestSerializer(
             passenger_request,
         )
@@ -202,7 +194,6 @@ class PassengerRequestCancelView(APIView):
 
     def post(self, request):
 
-        # دریافت شناسه درخواست
         request_id = request.data.get("request_id")
 
         if not request_id:
@@ -211,7 +202,6 @@ class PassengerRequestCancelView(APIView):
                 status=http_status.HTTP_400_BAD_REQUEST,
             )
 
-        # پیدا کردن درخواست متعلق به Passenger فعلی
         try:
             passenger_request = PassengerRequest.objects.get(
                 pk=request_id,
@@ -223,12 +213,10 @@ class PassengerRequestCancelView(APIView):
                 status=http_status.HTTP_404_NOT_FOUND,
             )
 
-        # لغو درخواست
         passenger_request = services.cancel_request(
             passenger_request,
         )
 
-        # Serialize نتیجه
         output = PassengerRequestSerializer(
             passenger_request,
         )
@@ -256,7 +244,6 @@ class AdminPassengerRequestListView(APIView):
 
     def post(self, request):
 
-        # دریافت pagination
         page = int(
             request.data.get("page", 1),
         )
@@ -265,22 +252,17 @@ class AdminPassengerRequestListView(APIView):
             request.data.get("page_size", 20),
         )
 
-        # دریافت درخواست‌ها از جدیدترین به قدیمی‌ترین
         queryset = PassengerRequest.objects.all().order_by(
             "-created_at",
         )
 
-        # تعداد کل
         total_count = queryset.count()
 
-        # محاسبه محدوده صفحه
         start = (page - 1) * page_size
         end = start + page_size
 
-        # دریافت نتایج صفحه فعلی
         results = queryset[start:end]
 
-        # Serialize برای Admin
         serializer = AdminPassengerRequestSerializer(
             results,
             many=True,
@@ -309,7 +291,6 @@ class AdminAcceptedRequestListView(APIView):
 
     def post(self, request):
 
-        # دریافت pagination
         page = int(
             request.data.get("page", 1),
         )
@@ -318,24 +299,19 @@ class AdminAcceptedRequestListView(APIView):
             request.data.get("page_size", 20),
         )
 
-        # فقط درخواست‌هایی که Passenger قبول کرده است.
         queryset = PassengerRequest.objects.filter(
             status=PassengerRequest.Status.ACCEPTED,
         ).order_by(
             "-updated_at",
         )
 
-        # تعداد کل
         total_count = queryset.count()
 
-        # محاسبه محدوده صفحه
         start = (page - 1) * page_size
         end = start + page_size
 
-        # دریافت نتایج
         results = queryset[start:end]
 
-        # Serialize برای Admin
         serializer = AdminPassengerRequestSerializer(
             results,
             many=True,

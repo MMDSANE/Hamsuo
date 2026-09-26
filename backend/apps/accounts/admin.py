@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
-from .models import DriverProfile, PassengerProfile, User
+from .models import DriverProfile, PassengerProfile, User, DriverApplication
 
 
 class DriverProfileInline(admin.StackedInline):
@@ -253,3 +253,41 @@ class PassengerProfileAdmin(admin.ModelAdmin):
     ordering = (
         "-created_at",
     )
+
+
+@admin.register(DriverApplication)
+class DriverApplicationAdmin(admin.ModelAdmin):
+    list_display = (
+        "user",
+        "national_id",
+        "license_number",
+        "vehicle_plate",
+        "vehicle_model",
+        "status",
+        "created_at",
+        "updated_at",
+    )
+
+    list_filter = (
+        "status",
+        "created_at",
+        "updated_at",
+    )
+
+    search_fields = (
+        "user__phone_number",
+        "national_id",
+        "license_number",
+        "vehicle_plate",
+        "vehicle_model",
+    )
+
+    readonly_fields = (
+        "id",
+        "created_at",
+        "updated_at",
+    )
+
+    ordering = ("-created_at",)
+
+    list_per_page = 25

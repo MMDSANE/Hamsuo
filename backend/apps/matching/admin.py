@@ -19,8 +19,6 @@ class PassengerRequestAdmin(admin.ModelAdmin):
         "id",
         "passenger",
         "status",
-        "matched_auction",
-        "compatibility_score",
         "created_at",
     ]
 

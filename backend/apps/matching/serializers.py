@@ -32,7 +32,6 @@ class PassengerRequestCreateSerializer(serializers.Serializer):
         origin = attrs["origin"]
         destination = attrs["destination"]
 
-        # جلوگیری از یکسان بودن مبدأ و مقصد.
         if (
             origin["latitude"] == destination["latitude"]
             and origin["longitude"] == destination["longitude"]
@@ -67,8 +66,7 @@ class PassengerRequestSerializer(serializers.ModelSerializer):
     """
     خروجی PassengerRequest برای کلاینت.
 
-    Passenger می‌تواند Auction متصل‌شده و اطلاعات Driver را
-    از طریق نتیجه Matching مشاهده کند.
+    هر PassengerRequest می‌تواند چند Match داشته باشد.
     """
 
     passenger_id = serializers.UUIDField(
@@ -76,17 +74,7 @@ class PassengerRequestSerializer(serializers.ModelSerializer):
         read_only=True,
     )
 
-    # Driver از مسیر:
-    # PassengerRequest → Auction → DriverIntent → Driver
-    matched_driver_id = serializers.UUIDField(
-        source="matched_auction.driver_intent.driver.id",
-        read_only=True,
-        allow_null=True,
-    )
-
-    # قیمت نهایی (بعد از تخفیف) همان Auctionِ Match‌شده —
-    # چیزی که مسافر باید ببیند تا تصمیم بگیرد Accept کند یا نه.
-    final_price = serializers.SerializerMethodField()
+    matches = serializers.SerializerMethodField()
 
     class Meta:
         model = PassengerRequest
@@ -97,34 +85,52 @@ class PassengerRequestSerializer(serializers.ModelSerializer):
             "origin_point",
             "destination_point",
             "status",
-            "matched_auction",
-            "matched_driver_id",
-            "final_price",
-            "compatibility_score",
+            "matches",
             "created_at",
             "updated_at",
         ]
 
         read_only_fields = fields
 
-    def get_final_price(self, obj) -> Decimal | None:
-        if obj.matched_auction_id is None:
-            return None
+    def get_matches(self, obj):
+        """
+        تمام Matchهای مربوط به این PassengerRequest را برمی‌گرداند.
+        """
 
-        auction = obj.matched_auction
+        matches = []
 
-        return calculate_fare(
-            auction.driver_intent,
-            auction.discount_percent,
-        )
+        for offer in obj.auction_offers.select_related(
+            "auction__driver_intent__driver",
+        ).all():
+            auction = offer.auction
+            driver_intent = auction.driver_intent
+            driver = driver_intent.driver
+
+            matches.append(
+                {
+                    "id": str(offer.id),
+                    "auction_id": str(auction.id),
+                    "driver_id": str(driver.id),
+                    "compatibility_score": offer.compatibility_score,
+                    "status": offer.status,
+                    "final_price": calculate_fare(
+                        driver_intent,
+                        auction.discount_percent,
+                    ),
+                    "discount_percent": auction.discount_percent,
+                    "created_at": offer.created_at,
+                    "updated_at": offer.updated_at,
+                }
+            )
+
+        return matches
 
 
 class AdminPassengerRequestSerializer(serializers.ModelSerializer):
     """
     خروجی PassengerRequest برای پنل Admin.
 
-    علاوه بر نتیجه Matching، اطلاعات Passenger و Driver
-    نیز در اختیار Admin قرار می‌گیرد.
+    تمام Matchهای مربوط به Request نمایش داده می‌شوند.
     """
 
     passenger_id = serializers.UUIDField(
@@ -137,21 +143,7 @@ class AdminPassengerRequestSerializer(serializers.ModelSerializer):
         read_only=True,
     )
 
-    # اطلاعات Driver از مسیر:
-    # Auction → DriverIntent → Driver
-    matched_driver_id = serializers.UUIDField(
-        source="matched_auction.driver_intent.driver.id",
-        read_only=True,
-        allow_null=True,
-    )
-
-    matched_driver_phone_number = serializers.CharField(
-        source="matched_auction.driver_intent.driver.phone_number",
-        read_only=True,
-        allow_null=True,
-    )
-
-    final_price = serializers.SerializerMethodField()
+    matches = serializers.SerializerMethodField()
 
     origin = serializers.SerializerMethodField()
     destination = serializers.SerializerMethodField()
@@ -166,39 +158,54 @@ class AdminPassengerRequestSerializer(serializers.ModelSerializer):
             "origin",
             "destination",
             "status",
-            "matched_auction",
-            "matched_driver_id",
-            "matched_driver_phone_number",
-            "final_price",
-            "compatibility_score",
+            "matches",
             "created_at",
             "updated_at",
         ]
 
         read_only_fields = fields
 
-    def get_final_price(self, obj) -> Decimal | None:
-        if obj.matched_auction_id is None:
-            return None
+    def get_matches(self, obj):
+        """
+        تمام Matchهای مربوط به این PassengerRequest را برمی‌گرداند.
+        """
 
-        auction = obj.matched_auction
+        matches = []
 
-        return calculate_fare(
-            auction.driver_intent,
-            auction.discount_percent,
-        )
+        for offer in obj.auction_offers.select_related(
+            "auction__driver_intent__driver",
+        ).all():
+            auction = offer.auction
+            driver_intent = auction.driver_intent
+            driver = driver_intent.driver
+
+            matches.append(
+                {
+                    "id": str(offer.id),
+                    "auction_id": str(auction.id),
+                    "driver_id": str(driver.id),
+                    "driver_phone_number": driver.phone_number,
+                    "compatibility_score": offer.compatibility_score,
+                    "status": offer.status,
+                    "final_price": calculate_fare(
+                        driver_intent,
+                        auction.discount_percent,
+                    ),
+                    "discount_percent": auction.discount_percent,
+                    "created_at": offer.created_at,
+                    "updated_at": offer.updated_at,
+                }
+            )
+
+        return matches
 
     def get_origin(self, obj):
-        """تبدیل Point مبدأ به latitude/longitude برای Frontend."""
-
         return {
             "latitude": obj.origin_point.y,
             "longitude": obj.origin_point.x,
         }
 
     def get_destination(self, obj):
-        """تبدیل Point مقصد به latitude/longitude برای Frontend."""
-
         return {
             "latitude": obj.destination_point.y,
             "longitude": obj.destination_point.x,

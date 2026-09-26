@@ -92,24 +92,6 @@ class PassengerRequest(models.Model):
         default=Status.PENDING,
     )
 
-    # Auction انتخاب‌شده توسط Matching
-    #
-    # این رابطه نشان می‌دهد PassengerRequest با کدام
-    # Auction فعال Match شده است.
-    matched_auction = models.ForeignKey(
-        "auction.Auction",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="matched_passenger_requests",
-    )
-
-    # امتیاز سازگاری مسیر در زمان Matching
-    compatibility_score = models.FloatField(
-        null=True,
-        blank=True,
-    )
-
     # زمان ایجاد درخواست
     created_at = models.DateTimeField(
         auto_now_add=True,

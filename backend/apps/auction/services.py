@@ -42,6 +42,7 @@ from apps.policy.services import (
 from .models import Auction, AuctionOffer, DailyQuota
 from realtime.services import notify_driver
 
+
 # ---------------------------------------------------------------------------
 # قوانین Auction
 # ---------------------------------------------------------------------------
@@ -51,17 +52,16 @@ from realtime.services import notify_driver
 #   get_daily_auction_quota()
 # ---------------------------------------------------------------------------
 
+
 def _find_compatible_pending_requests(driver_intent, params=None):
     """
-    پیدا کردن PassengerRequestهای PENDING که با مسیر این driver_intent
-    سازگارند — برای Push کردن Offer جدید یا حذف Offer (وقتی Auction
-    بسته/منقضی می‌شود).
+    پیدا کردن PassengerRequestهای PENDING که با مسیر این DriverIntent
+    سازگار هستند.
 
-    Import داخل تابع است تا وابستگی چرخه‌ای بین auction و matching
-    (که خودش از auction.get_active_auctions استفاده می‌کند) پیش نیاید.
+    این تابع برای Push کردن Offer جدید به مسافرانی استفاده می‌شود
+    که هنوز درخواستشان در وضعیت PENDING است.
     """
 
-    from apps.matching.models import PassengerRequest
     from apps.matching.services import compatibility_score, route_overlap
     from apps.policy.services import get_matching_params
 
@@ -74,7 +74,11 @@ def _find_compatible_pending_requests(driver_intent, params=None):
         if not route_overlap(request, driver_intent, params):
             continue
 
-        score = compatibility_score(request, driver_intent, params)
+        score = compatibility_score(
+            request,
+            driver_intent,
+            params,
+        )
 
         if score >= params.min_acceptable_score:
             matches.append((request, score))
@@ -83,45 +87,91 @@ def _find_compatible_pending_requests(driver_intent, params=None):
 
 
 def _broadcast_new_offer(auction):
+    """
+    ارسال Offer جدید برای PassengerRequestهای PENDING
+    که با Auction سازگار هستند.
+    """
+
     from realtime.services import notify_passenger
     from apps.settlement.services import calculate_fare
 
-    final_price = calculate_fare(auction.driver_intent, auction.discount_percent)
+    final_price = calculate_fare(
+        auction.driver_intent,
+        auction.discount_percent,
+    )
 
-    for request, score in _find_compatible_pending_requests(auction.driver_intent):
+    for request, score in _find_compatible_pending_requests(
+        auction.driver_intent
+    ):
         notify_passenger(
             request.passenger_id,
             "offer.new",
             {
                 "auction_id": str(auction.id),
+                "passenger_request_id": str(request.id),
                 "compatibility_score": score,
                 "final_price": str(final_price),
-                "discount_percent": str(auction.discount_percent),
+                "discount_percent": str(
+                    auction.discount_percent
+                ),
             },
         )
 
 
 def _broadcast_offer_gone(auction):
+    """
+    اطلاع‌رسانی حذف Offer مربوط به یک Auction.
+
+    دو گروه Passenger باید اطلاع بگیرند:
+
+    1. PassengerRequestهای PENDING که مستقیماً این Auction
+       برایشان قابل مشاهده بوده است.
+
+    2. PassengerRequestهایی که قبلاً از همین Auction یک
+       AuctionOffer دریافت کرده‌اند و در وضعیت MATCHED هستند.
+
+    در معماری جدید دیگر PassengerRequest.matched_auction وجود ندارد؛
+    ارتباط از طریق AuctionOffer.passenger_request برقرار است.
+    """
+
     from realtime.services import notify_passenger
 
-    for request, _score in _find_compatible_pending_requests(auction.driver_intent):
+    # PassengerRequestهای PENDING که هنوز می‌توانند این Auction
+    # را به‌عنوان یک پیشنهاد جدید ببینند.
+    for request, _score in _find_compatible_pending_requests(
+        auction.driver_intent
+    ):
         notify_passenger(
             request.passenger_id,
             "offer.gone",
-            {"auction_id": str(auction.id)},
+            {
+                "auction_id": str(auction.id),
+            },
         )
 
-    # مسافری که قبلاً همین Auction رویش MATCHED شده بود (حتی اگر الان
-    # دیگر PENDING نباشد) هم باید خبردار شود که پیشنهادش از دست رفته.
-    from apps.matching.models import PassengerRequest
-
-    matched_passenger_ids = PassengerRequest.objects.filter(
-        matched_auction=auction,
-        status=PassengerRequest.Status.MATCHED,
-    ).values_list("passenger_id", flat=True)
+    # PassengerRequestهایی که قبلاً برای این Auction Offer داشته‌اند.
+    matched_passenger_ids = (
+        AuctionOffer.objects
+        .filter(
+            auction=auction,
+            passenger_request__status=PassengerRequest.Status.MATCHED,
+        )
+        .values_list(
+            "passenger_id",
+            flat=True,
+        )
+        .distinct()
+    )
 
     for passenger_id in matched_passenger_ids:
-        notify_passenger(passenger_id, "offer.gone", {"auction_id": str(auction.id)})
+        notify_passenger(
+            passenger_id,
+            "offer.gone",
+            {
+                "auction_id": str(auction.id),
+            },
+        )
+
 
 def _get_or_create_daily_quota(driver) -> DailyQuota:
     """
@@ -143,6 +193,12 @@ def _get_or_create_daily_quota(driver) -> DailyQuota:
 
 
 def check_and_consume_daily_quota(driver) -> DailyQuota:
+    """
+    بررسی و مصرف سهمیه روزانه Auction.
+
+    مقدار max_auctions در لحظه بررسی با Policy فعلی هماهنگ می‌شود.
+    """
+
     with transaction.atomic():
         quota = (
             DailyQuota.objects
@@ -163,9 +219,6 @@ def check_and_consume_daily_quota(driver) -> DailyQuota:
                 .get(pk=quota.pk)
             )
         else:
-            # Policy باید در لحظه بررسی شود.
-            # اگر Admin سهمیه روزانه را تغییر داده باشد،
-            # مقدار DailyQuota فعلی نیز باید با Policy هماهنگ شود.
             current_max_auctions = get_daily_auction_quota()
 
             if quota.max_auctions != current_max_auctions:
@@ -197,9 +250,9 @@ def check_and_consume_daily_quota(driver) -> DailyQuota:
 
 @transaction.atomic
 def create_auction(
-        driver_intent: DriverIntent,
-        discount_percent,
-        duration_minutes=None,
+    driver_intent: DriverIntent,
+    discount_percent,
+    duration_minutes=None,
 ) -> Auction:
     """
     ساخت Auction توسط Driver.
@@ -212,42 +265,35 @@ def create_auction(
     Passenger در این مرحله هیچ دخالتی ندارد.
     """
 
-    # Intent باید ACTIVE باشد.
     if driver_intent.status != DriverIntent.Status.ACTIVE:
         raise InvalidStateTransitionError(
             f"Intent در وضعیت «{driver_intent.status}» قابل تبدیل "
             f"به Auction نیست. فقط Intentهای ACTIVE مجاز هستند."
         )
 
-    # هر Intent فقط یک Auction دارد.
     if hasattr(driver_intent, "auction"):
         raise InvalidStateTransitionError(
             "این Intent قبلاً یک Auction دارد."
         )
 
-    # بررسی Policy: ساعت‌ها و منطقه‌های ممنوع + سقف تخفیف.
-    # قبل از مصرف سهمیه انجام می‌شود تا درخواست ردشده سهمیه مصرف نکند.
+    # بررسی Policy قبل از مصرف سهمیه.
     policy = check_auction_allowed(driver_intent)
 
-    # بررسی سقف تخفیف.
     if discount_percent > policy.max_discount_percent:
         raise EligibilityError(
             f"تخفیف نمی‌تواند بیشتر از "
             f"{policy.max_discount_percent.normalize():f}٪ باشد."
         )
 
-    # تخفیف باید مثبت باشد.
     if discount_percent <= 0:
         raise EligibilityError(
             "درصد تخفیف باید بزرگ‌تر از صفر باشد."
         )
 
-    # مصرف سهمیه راننده.
     check_and_consume_daily_quota(
         driver_intent.driver
     )
 
-    # اگر مدت مشخص نشده باشد، مقدار پیش‌فرض استفاده می‌شود.
     duration = (
         duration_minutes
         or get_default_auction_duration_minutes()
@@ -255,7 +301,6 @@ def create_auction(
 
     now = timezone.now()
 
-    # ساخت Auction فعال.
     auction = Auction.objects.create(
         driver_intent=driver_intent,
         discount_percent=discount_percent,
@@ -266,8 +311,6 @@ def create_auction(
         expires_at=now + timedelta(minutes=duration),
     )
 
-    # به همه مسافرهای منتظر که مسیرشان با این Auction تازه سازگار است،
-    # بلافاصله Push می‌شود — دقیقاً همان «راننده‌های جدید هی نشان داده شوند».
     _broadcast_new_offer(auction)
 
     return auction
@@ -303,7 +346,9 @@ def expire_auction(auction: Auction) -> Auction:
     notify_driver(
         auction.driver_intent.driver_id,
         "auction.expired",
-        {"auction_id": str(auction.id)},
+        {
+            "auction_id": str(auction.id),
+        },
     )
 
     _broadcast_offer_gone(auction)
@@ -341,22 +386,33 @@ def expire_due_auctions() -> int:
         notify_driver(
             auction.driver_intent.driver_id,
             "auction.expired",
-            {"auction_id": str(auction.id)},
+            {
+                "auction_id": str(auction.id),
+            },
         )
+
         _broadcast_offer_gone(auction)
 
     return len(due_auctions)
 
 
-
 @transaction.atomic
 def accept_auction(
-        auction: Auction,
-        passenger,
-        compatibility_score=None,
+    auction: Auction,
+    passenger,
+    compatibility_score=None,
 ) -> AuctionOffer:
     """
     قبول کردن یک Auction توسط Passenger.
+
+    در معماری جدید، AuctionOffer از قبل هنگام Matching ساخته شده
+    و وضعیت آن PENDING است.
+
+    بنابراین هنگام Accept:
+
+        PENDING → ACCEPTED
+
+    و Offer جدید برای همان PassengerRequest ساخته نمی‌شود.
     """
 
     auction = (
@@ -371,44 +427,67 @@ def accept_auction(
             "قابل قبول نیست."
         )
 
-    existing_offer = AuctionOffer.objects.filter(
-        auction=auction,
-        passenger=passenger,
-    ).first()
+    # Offer را بدون select_related قفل می‌کنیم.
+    # passenger_request nullable است و PostgreSQL اجازه FOR UPDATE
+    # روی سمت nullable یک OUTER JOIN را نمی‌دهد.
+    offer = (
+        AuctionOffer.objects
+        .select_for_update()
+        .filter(
+            auction=auction,
+            passenger=passenger,
+            status=AuctionOffer.Status.PENDING,
+        )
+        .first()
+    )
 
-    if existing_offer is not None:
+    if offer is None:
         raise InvalidStateTransitionError(
-            "شما قبلاً برای این Auction تصمیم ثبت کرده‌اید."
+            "پیشنهاد فعال مربوط به این Auction برای مسافر پیدا نشد."
         )
 
-    passenger_request = PassengerRequest.objects.filter(
-        passenger=passenger,
-        matched_auction=auction,
-        status=PassengerRequest.Status.MATCHED,
-    ).first()
+    # FK جداگانه خوانده می‌شود و دیگر با FOR UPDATE روی JOIN همراه نیست.
+    passenger_request = offer.passenger_request
 
     if passenger_request is None:
         raise InvalidStateTransitionError(
-            "درخواست مسافر مرتبط با این Auction پیدا نشد."
+            "Offer به PassengerRequest معتبر متصل نیست."
         )
 
-    offer = AuctionOffer.objects.create(
-        auction=auction,
-        passenger=passenger,
-        passenger_request=passenger_request,
-        compatibility_score=compatibility_score,
-        status=AuctionOffer.Status.ACCEPTED,
+    if passenger_request.status != PassengerRequest.Status.MATCHED:
+        raise InvalidStateTransitionError(
+            f"PassengerRequest در وضعیت "
+            f"«{passenger_request.status}» قابل قبول نیست."
+        )
+
+    # ثبت تصمیم Passenger روی همان Offer موجود.
+    offer.status = AuctionOffer.Status.ACCEPTED
+
+    if compatibility_score is not None:
+        offer.compatibility_score = compatibility_score
+
+    offer.save(
+        update_fields=[
+            "status",
+            "compatibility_score",
+            "updated_at",
+        ]
     )
 
     passenger_request.status = PassengerRequest.Status.ACCEPTED
+
     passenger_request.save(
-        update_fields=["status", "updated_at"]
+        update_fields=[
+            "status",
+            "updated_at",
+        ]
     )
 
     from apps.trip.services import create_trip_from_accepted_offer
 
     trip = create_trip_from_accepted_offer(offer)
 
+    # اولین Accept، Auction را می‌بندد.
     auction.status = Auction.Status.CLOSED
 
     auction.save(
@@ -431,42 +510,66 @@ def accept_auction(
 
     return offer
 
+
+@transaction.atomic
 def reject_auction(
-        auction: Auction,
-        passenger,
-        compatibility_score=None,
+    auction: Auction,
+    passenger,
+    compatibility_score=None,
 ) -> AuctionOffer:
     """
     رد کردن یک Auction توسط Passenger.
 
-    Reject کردن یک Auction باعث بسته شدن آن نمی‌شود؛
-    چون ممکن است Passengerهای دیگری آن را قبول کنند.
+    Reject کردن یک Offer فقط همان Offer را رد می‌کند.
+    Auction همچنان ACTIVE باقی می‌ماند تا Passengerهای دیگر
+    بتوانند آن را قبول کنند.
     """
 
-    # Auction باید فعال باشد.
+    auction = (
+        Auction.objects
+        .select_for_update()
+        .get(pk=auction.pk)
+    )
+
     if auction.status != Auction.Status.ACTIVE:
         raise InvalidStateTransitionError(
             f"Auction در وضعیت «{auction.status}» "
             "قابل رد کردن نیست."
         )
 
-    # بررسی تصمیم قبلی Passenger.
-    existing_offer = AuctionOffer.objects.filter(
-        auction=auction,
-        passenger=passenger,
-    ).first()
+    offer = (
+        AuctionOffer.objects
+        .select_for_update()
+        .filter(
+            auction=auction,
+            passenger=passenger,
+            status=AuctionOffer.Status.PENDING,
+        )
+        .first()
+    )
 
-    if existing_offer is not None:
+    if offer is None:
         raise InvalidStateTransitionError(
-            "شما قبلاً برای این Auction تصمیم ثبت کرده‌اید."
+            "پیشنهاد فعال مربوط به این Auction برای مسافر پیدا نشد."
         )
 
-    # ثبت رد Passenger.
-    offer = AuctionOffer.objects.create(
-        auction=auction,
-        passenger=passenger,
-        compatibility_score=compatibility_score,
-        status=AuctionOffer.Status.REJECTED,
+    if offer.passenger_request is None:
+        raise InvalidStateTransitionError(
+            "Offer به PassengerRequest معتبر متصل نیست."
+        )
+
+    # فقط همان Offer رد می‌شود.
+    offer.status = AuctionOffer.Status.REJECTED
+
+    if compatibility_score is not None:
+        offer.compatibility_score = compatibility_score
+
+    offer.save(
+        update_fields=[
+            "status",
+            "compatibility_score",
+            "updated_at",
+        ]
     )
 
     return offer

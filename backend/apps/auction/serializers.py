@@ -50,7 +50,10 @@ class AuctionSerializer(serializers.ModelSerializer):
         ]
 
     def get_final_price(self, obj) -> Decimal:
-        return calculate_fare(obj.driver_intent, obj.discount_percent)
+        return calculate_fare(
+            obj.driver_intent,
+            obj.discount_percent,
+        )
 
 
 # =============================================================================
@@ -97,18 +100,20 @@ class AdminAuctionSerializer(serializers.ModelSerializer):
         ]
 
     def get_final_price(self, obj) -> Decimal:
-        return calculate_fare(obj.driver_intent, obj.discount_percent)
+        return calculate_fare(
+            obj.driver_intent,
+            obj.discount_percent,
+        )
 
 
 # =============================================================================
 # Auction Offer Serializer
 # =============================================================================
-# این Serializer در واقع تصمیم Passenger درباره Auction را نمایش می‌دهد.
+# این Serializer تصمیم Passenger درباره یک Auction را نمایش می‌دهد.
 #
 # Passenger قیمت یا تخفیف جدیدی ارسال نمی‌کند.
-# فقط auction را برای Accept یا Reject مشخص می‌کند.
-#
 # passenger از request.user گرفته می‌شود.
+# passenger_request توسط Matching تعیین می‌شود.
 # compatibility_score توسط Matching تعیین می‌شود.
 # status نیز توسط Service تعیین می‌شود.
 # =============================================================================
@@ -121,6 +126,7 @@ class AuctionOfferSerializer(serializers.ModelSerializer):
             "id",
             "auction",
             "passenger",
+            "passenger_request",
             "compatibility_score",
             "status",
             "created_at",
@@ -130,6 +136,7 @@ class AuctionOfferSerializer(serializers.ModelSerializer):
         read_only_fields = [
             "id",
             "passenger",
+            "passenger_request",
             "compatibility_score",
             "status",
             "created_at",
