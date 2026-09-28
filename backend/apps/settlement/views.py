@@ -20,7 +20,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.permissions import IsAdmin, IsDriver
+from apps.accounts.permissions import IsAdmin, IsDriver, IsDriverOrPassenger
 from core.exceptions import EligibilityError
 from apps.settlement.payment_services.payment import create_zarinpal_payment
 from apps.settlement.payment_services.zarinpal import ZarinPalService
@@ -113,7 +113,7 @@ class SettlementListView(SettlementAdminMixin, generics.ListAPIView):
 # ---------------------------------------------------------------------------
 
 class FarePreviewView(APIView):
-    permission_classes = [IsAuthenticated, IsDriver]
+    permission_classes = [IsAuthenticated, IsDriverOrPassenger]
 
     def post(self, request):
         input_serializer = FarePreviewSerializer(data=request.data)
