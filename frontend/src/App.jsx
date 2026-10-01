@@ -4,6 +4,7 @@ import LoginPage from './pages/auth/LoginPage';
 import AdminLoginPage from './pages/auth/AdminLoginPage';
 import ProtectedRoute from './components/auth/ProtectedRoute';
 import { useAuthStore } from './services/auth/authStore';
+import MapTestPage from './pages/maptest/MapTestPage';
 
 function Placeholder({ title }) {
   const { role, user, logout } = useAuthStore();
@@ -32,6 +33,8 @@ export default function App() {
         </Route>
         <Route element={<ProtectedRoute roles={['admin']} loginPath="/admin/login" />}>
           <Route path="/admin" element={<Placeholder title="مدیر" />} />
+
+          <Route path="/map-test" element={<MapTestPage />} />
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />
