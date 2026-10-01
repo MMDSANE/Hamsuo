@@ -1,4 +1,4 @@
-# HAMSUO Frontend Roadmap (نسخه‌ی به‌روزشده)
+# HAMSUO Frontend Roadmap (نسخه‌ی ۳ — بعد از Phase 3)
 
 ## Handoff Note
 
@@ -14,20 +14,27 @@
 
 ```text
 Phase 0 — Setup پروژه                ✅ انجام شد
-Phase 1 — Authentication             ✅ کد تحویل شد (کاربر خودش در مرورگر تست می‌کند)
-+ Landing Page ساده در مسیر /        ✅ اضافه شد (درخواست کاربر، خارج از فازهای اولیه)
-Phase 2 — نقشه (Fixed-Center)        ⏭️ مرحله‌ی بعدی
-Phase 3 تا 8                         ⏳ شروع نشده
+Phase 1 — Authentication             ✅ انجام شد
++ Landing Page ساده در مسیر /        ✅ اضافه شد (درخواست کاربر)
+Phase 2 — نقشه (Fixed-Center)        ✅ کد تحویل شد، Build کاربر موفق بود
+Phase 3 — Driver Flow                ✅ کد تحویل شد؛ کاربر رفتار Policy/سقف تخفیف را در مرورگر امتحان کرد
+Phase 4 — Passenger Flow             ⏭️ مرحله‌ی بعدی
+Phase 5 تا 8                         ⏳ شروع نشده
 ```
+
+**چیزهایی که هنوز باید چک شوند (قبل یا حین شروع Phase 4):**
+- در `IntentCreateFlow.jsx` سقف تخفیف باید **اعشاری** خوانده شود (نه `Math.floor`): `maxD = Number(preview.max_discount_percent)`، شرط فعال بودن اسلایدر `maxD > 0`، اسلایدر با `min={Math.min(1, maxD)}`، `max={maxD}`، `step={0.5}`. این اصلاح پیشنهاد شد؛ مطمئن شو در کد کاربر اعمال شده.
+- صفحه‌ی `/map-test` فقط ابزار تست موقت و عمومی است؛ قبل از تحویل نهایی حذف یا محافظت شود.
+- چک‌لیست کامل تست مرورگر Phase 3 (بخش ۸.۷) را کاربر به‌صورت کامل تأیید نکرده است؛ فقط رفتار سقف تخفیف/Policy را امتحان کرد.
 
 **نکات محیط پروژه:**
 - پروژه‌ی Frontend در پوشه‌ی `frontend/` داخل مونوریپوی `Hamsuo` است (نه `hamsuo-frontend`).
 - Vite نسخه‌ی ۸ (بیلد با rolldown) + React.
-- پکیج‌های نصب‌شده تا الان: `react-router-dom`, `axios`, `leaflet`, `react-leaflet`, `zustand`.
-- `npm audit` یک آسیب‌پذیری با شدت بالا نشان داده (هنوز بررسی نشده؛ حیاتی نیست، فقط یادآوری).
-- مسیر `src/utils/roles.js` و مسیرهای Auth وجود دارند (جزئیات در بخش ۶).
-- روی مک، حروف بزرگ/کوچک در نام فایل و Import مهم است (یک بار خطای `UNRESOLVED_IMPORT` به‌خاطر فایل نبودن/نام اشتباه `authStore.js` پیش آمد).
-- کاربر Backend را خودش نوشته و برای تست Frontend مجبور است مرورگر را دستی تست کند؛ برای هر فاز یک **چک‌لیست کوتاه تست مرورگر** (چند خط، قدم‌به‌قدم) بده.
+- پکیج‌های نصب‌شده: `react-router-dom`, `axios`, `leaflet`, `react-leaflet`, `zustand`. تا الان برای Phase 4 چیز جدیدی لازم نیست.
+- `npm audit` یک آسیب‌پذیری با شدت بالا نشان می‌دهد (بررسی نشده؛ حیاتی نیست). هشدار Build درباره‌ی Chunk بزرگ‌تر از ۵۰۰kB فقط هشدار است (در Phase 8 با lazy import صفحه‌های نقشه حل شود).
+- **Importها همیشه نسبی باشند** (مثلاً `'../../services/map/geo'`). یک بار Import با مسیر `src/...` باعث خطای Build شد. روی مک حروف بزرگ/کوچک نام فایل هم مهم است (خطای `UNRESOLVED_IMPORT` برای `authStore.js`).
+- کاربر Backend را خودش نوشته و برای تست Frontend مجبور است مرورگر را دستی تست کند؛ برای هر فاز یک **چک‌لیست کوتاه تست مرورگر** بده (ساختار و محتوا جدا: اول `npm run build` و مسیرها، بعد رفتار واقعی).
+- کاربر پاسخ کوتاه و کد کامل آماده‌ی کپی می‌خواهد؛ وقتی می‌گوید «کوتاه» یا «یه خط»، دقیقاً همان. اگر نصب پکیج لازم نیست، همین را صریح بگو.
 
 ---
 
@@ -51,20 +58,21 @@ Phase 3 تا 8                         ⏳ شروع نشده
 | الگوی انتخاب مبدأ/مقصد | **مرکز ثابت** (Fixed Center Marker) — دقیقاً مثل اسنپ: یک Marker وسط صفحه ثابت می‌ماند، کاربر نقشه را زیرش جابه‌جا می‌کند؛ نه کلیک‌محور |
 | جستجوی آدرس (Geocoding) | **Nominatim** (سرویس رایگان خود OpenStreetMap) |
 | مسیریابی (Routing) | **OSRM** — سرور Demo عمومی برای این فاز کافی است؛ برای Production واقعی باید خودش Host شود |
-| فرمت مختصات به Backend | `{"latitude": ..., "longitude": ...}` — دقیقاً همان چیزی که `PointInputSerializer` در `apps/intent` و `apps/matching` از قبل قبول می‌کند |
+| فرمت مختصات به Backend | `{"latitude": ..., "longitude": ...}` — دقیقاً همان چیزی که `PointInputSerializer` در `apps/intent` و `apps/matching` و `apps/settlement` قبول می‌کند |
 | Auth | JWT (`rest_framework_simplejwt`) — توکن هم برای REST هم برای WebSocket (از Query String) |
 | State | **Zustand** (با `persist` برای Auth) — Redux لازم نیست |
 | Realtime | WebSocket خام از طریق Django Channels، نه Socket.IO یا سرویس ثالث |
-| جهت صفحات | فارسی و RTL (`dir="rtl"`)؛ فیلدهای عددی/شماره‌تلفن/رمز با `dir="ltr"` |
+| جهت صفحات | فارسی و RTL (`dir="rtl"`)؛ فیلدهای عددی/شماره‌تلفن/رمز با `dir="ltr"`؛ کانتینر نقشه `dir="ltr"` |
+| قوانین تجاری | **هیچ قانونی (سقف تخفیف، ساعت/منطقه‌ی ممنوع، سهمیه، قیمت) در Frontend تکرار نمی‌شود**؛ همه از Backend می‌آید و پیام خطای Backend نمایش داده می‌شود |
 
-یک کامپوننت اولیه (`MapPicker.jsx`، نسخه کلیک‌محور) قبلاً به‌عنوان مرجع نوشته شده؛ باید به الگوی مرکز-ثابت (Fixed Center) تبدیل شود، نه نوشتن از صفر.
+یادداشت: سند قبلی به یک `MapPicker.jsx` اولیه (کلیک‌محور) اشاره می‌کرد؛ چنین فایلی **وجود ندارد** و `FixedCenterMapPicker` از صفر نوشته شد.
 
 ---
 
 ## 3. Stack
 
 ```text
-React (Vite)
+React (Vite 8)
 React Router
 Axios
 Leaflet + react-leaflet
@@ -78,9 +86,9 @@ Zustand
 ```text
 Phase 0 — Setup پروژه                                  ✅
 Phase 1 — Authentication                               ✅
-Phase 2 — نقشه (MapPicker نسخه Fixed-Center + Nominatim + OSRM)
-Phase 3 — Driver Flow (شامل فرم «درخواست راننده شدن»، بخش 8.0)
-Phase 4 — Passenger Flow
+Phase 2 — نقشه (Fixed-Center + Nominatim + OSRM)       ✅
+Phase 3 — Driver Flow (+ فرم «درخواست راننده شدن»)      ✅
+Phase 4 — Passenger Flow                               ⏭️
 Phase 5 — WebSocket / Realtime Integration
 Phase 6 — Trip Lifecycle + Payment + SOS
 Phase 7 — Admin Panel (حداقلی، شامل بررسی درخواست‌های راننده)
@@ -89,30 +97,40 @@ Phase 8 — Polish نهایی (UI/UX، انیمیشن، Responsive)
 
 ---
 
-## 5. Phase 0 — Setup (انجام شد)
-
-ساختار فعلی/هدف (پوشه‌ی ریشه: `frontend/`):
+## 5. ساختار فعلی پروژه (`frontend/`)
 
 ```text
 src/
 ├── components/
 │   ├── common/
-│   ├── auth/          ← ProtectedRoute.jsx (موجود)
+│   │   └── ui.js                    ← استایل‌های مشترک: page, card, field, btn(), toman()
+│   ├── auth/
+│   │   └── ProtectedRoute.jsx
 │   ├── map/
-│   ├── auction/
-│   ├── trip/
-│   └── safety/
-├── pages/
-│   ├── LandingPage.jsx            (موجود)
-│   ├── auth/                      ← LoginPage.jsx, AdminLoginPage.jsx (موجود)
+│   │   ├── FixedCenterMapPicker.jsx
+│   │   ├── AddressSearch.jsx
+│   │   └── RoutePreviewMap.jsx
 │   ├── driver/
-│   └── passenger/
+│   │   ├── DriverApplyForm.jsx
+│   │   ├── IntentCreateFlow.jsx
+│   │   └── IntentWaiting.jsx
+│   ├── auction/    (خالی — Phase 4)
+│   ├── trip/       (خالی — Phase 6)
+│   └── safety/     (خالی — Phase 6)
+├── pages/
+│   ├── LandingPage.jsx
+│   ├── MapTestPage.jsx              ← موقت (/map-test)
+│   ├── auth/       LoginPage.jsx, AdminLoginPage.jsx
+│   ├── driver/     DriverHome.jsx
+│   └── passenger/  PassengerHome.jsx
 ├── services/
-│   ├── api/           ← client.js (موجود)
-│   ├── realtime/      ← (Phase 5)
-│   └── auth/          ← authStore.js, authApi.js (موجود)
+│   ├── api/        client.js
+│   ├── auth/       authStore.js, authApi.js
+│   ├── driver/     driverApi.js
+│   ├── map/        geo.js
+│   └── realtime/   (خالی — Phase 5)
 ├── hooks/
-└── utils/             ← phone.js, roles.js (موجود)
+└── utils/          phone.js, roles.js
 ```
 
 `.env` در ریشه‌ی `frontend/`:
@@ -121,91 +139,79 @@ src/
 VITE_API_URL=http://localhost:8000
 ```
 
-⚠️ `VITE_API_URL` فقط آدرس سرور است، **بدون** `/api`. پیشوند `/api/...` در خود مسیرهای سرویس‌ها می‌آید؛ اگر `/api` در `VITE_API_URL` هم باشد دوبار تکرار می‌شود.
+⚠️ `VITE_API_URL` فقط آدرس سرور است، **بدون** `/api`. پیشوند `/api/...` در خود مسیرهای سرویس‌ها می‌آید؛ اگر `/api` در `VITE_API_URL` هم باشد دوبار تکرار می‌شود. همین‌طور در `authApi.js` از `BASE = '/api/accounts'` + مسیر نسبی استفاده می‌شود (پیشوند را دوبار ننویس).
+
+Routeهای فعلی `App.jsx`:
+
+```text
+/              → LandingPage
+/login         → LoginPage (OTP)
+/admin/login   → AdminLoginPage
+/map-test      → MapTestPage (موقت)
+/passenger     → PassengerHome   (ProtectedRoute roles=['passenger'])
+/driver        → DriverHome      (ProtectedRoute roles=['driver'])
+/admin         → AdminPlaceholder (ProtectedRoute roles=['admin'], loginPath='/admin/login')
+*              → Navigate به /
+```
 
 ---
 
 ## 6. Phase 1 — Authentication (انجام شد)
 
-### 6.1 فایل‌های ساخته‌شده
+### 6.1 فایل‌ها
 
 | فایل | کار |
 |---|---|
-| `src/services/api/client.js` | Axios instance مرکزی + interceptorها + `getErrorMessage(error)` |
-| `src/services/auth/authStore.js` | Zustand با `persist` (کلید localStorage: `hamsuo-auth`) |
-| `src/services/auth/authApi.js` | توابع `register`, `requestOtp`, `verifyOtp`, `passwordLogin`, `getMe` با `BASE = '/api/accounts'` |
-| `src/components/auth/ProtectedRoute.jsx` | گارد مسیر بر اساس `roles` و `loginPath` |
-| `src/pages/auth/LoginPage.jsx` | ورود مسافر/راننده با OTP |
-| `src/pages/auth/AdminLoginPage.jsx` | ورود ادمین با شماره + رمز |
-| `src/pages/LandingPage.jsx` | صفحه‌ی اول با دکمه‌ی ورود |
-| `src/utils/phone.js` | `normalizePhone` (تبدیل ارقام فارسی/عربی) و `isValidPhone` (`^09\d{9}$`) |
-| `src/utils/roles.js` | `homePath(role)` → `/driver` / `/passenger` / `/admin` |
+| `services/api/client.js` | Axios instance مرکزی + interceptorها + `getErrorMessage(error)` |
+| `services/auth/authStore.js` | Zustand با `persist` (کلید localStorage: `hamsuo-auth`) |
+| `services/auth/authApi.js` | `register`, `requestOtp`, `verifyOtp`, `passwordLogin`, `getMe` |
+| `components/auth/ProtectedRoute.jsx` | گارد مسیر بر اساس `roles` و `loginPath` |
+| `pages/auth/LoginPage.jsx` | ورود مسافر/راننده با OTP (ثبت‌نام خودکار شماره‌ی جدید) |
+| `pages/auth/AdminLoginPage.jsx` | ورود ادمین با شماره + رمز |
+| `pages/LandingPage.jsx` | صفحه‌ی اول با دکمه‌ی ورود |
+| `utils/phone.js` | `normalizePhone` (ارقام فارسی/عربی → انگلیسی)، `isValidPhone` (`^09\d{9}$`) |
+| `utils/roles.js` | `homePath(role)` → `/driver` / `/passenger` / `/admin` |
 
-### 6.2 Routeهای فعلی `App.jsx`
-
-```text
-/                → LandingPage
-/login           → LoginPage (OTP)
-/admin/login     → AdminLoginPage
-/passenger       → Placeholder (ProtectedRoute roles=['passenger'])
-/driver          → Placeholder (ProtectedRoute roles=['driver'])
-/admin           → Placeholder (ProtectedRoute roles=['admin'], loginPath='/admin/login')
-*                → Navigate به /
-```
-
-صفحه‌های `/passenger` و `/driver` و `/admin` فعلاً فقط Placeholder هستند (نمایش role/user و دکمه‌ی خروج) و باید در فازهای بعد جایگزین شوند.
-
-### 6.3 Auth Store
+### 6.2 Auth Store
 
 ```js
 { access, refresh, userId, role, user,
   setSession({access, refresh, user, role}),  // role را lowercase می‌کند
   setUser(user),
+  setRole(role),                               // برای بروزرسانی نقش بعد از تأیید راننده
   logout() }
 ```
 
-### 6.4 رفتار Axios Client
+### 6.3 رفتار Axios Client
 
 - `baseURL` از `import.meta.env.VITE_API_URL`.
-- هدر `Authorization: Bearer <access>` روی همه‌ی ریکوئست‌ها **به‌جز** مسیرهایی که شامل `/auth/` هستند (توکن قدیمی روی Login/OTP نباید فرستاده شود).
+- هدر `Authorization: Bearer <access>` روی همه‌ی ریکوئست‌ها **به‌جز** مسیرهای شامل `/auth/`.
 - روی ۴۰۱ در مسیرهای غیر `/auth/`: `logout()` و ریدایرکت به `/login` (یا `/admin/login` اگر مسیر فعلی با `/admin` شروع شود).
 - ۴۰۱ روی خود `/auth/*` یعنی رمز/کد اشتباه است و ریدایرکت نمی‌کند.
-- `getErrorMessage(error)` → رشته‌ی فارسی قابل‌نمایش از `detail` یا اولین خطای فیلد.
+- `getErrorMessage(error)` → رشته‌ی فارسی قابل‌نمایش از `detail` یا اولین خطای اولین فیلد (برای `non_field_errors` هم درست کار می‌کند).
 
-### 6.5 قرارداد Auth بک‌اند (از `views.py` / `serializers.py` / `urls.py` واقعی)
+### 6.4 قرارداد Auth بک‌اند
 
-همه‌ی مسیرها زیر `api/accounts/` هستند (در URL اصلی پروژه: `path("api/accounts/", include("apps.accounts.urls"))`).
+همه‌ی مسیرها زیر `api/accounts/` هستند (`path("api/accounts/", include("apps.accounts.urls"))`).
 
 | Endpoint | Method | Auth | Body | پاسخ |
 |---|---|---|---|---|
-| `auth/register/` | POST | بدون | `{phone_number}` | 201 `{message, user}`؛ اگر شماره قبلاً ثبت شده باشد 400 |
+| `auth/register/` | POST | بدون | `{phone_number}` | 201 `{message, user}`؛ شماره‌ی تکراری → 400 |
 | `auth/otp/request/` | POST | بدون | `{phone_number}` | 200 `{detail}`؛ شکست → 400 `{detail}` |
-| `auth/otp/verify/` | POST | بدون | `{phone_number, otp}` (otp دقیقاً ۶ کاراکتر) | 200 `{user: <id>, role, refresh, access}`؛ کد غلط → 401 |
+| `auth/otp/verify/` | POST | بدون | `{phone_number, otp}` (دقیقاً ۶ کاراکتر) | 200 `{user: <id>, role, refresh, access}`؛ کد غلط → 401 |
 | `auth/password/login/` | POST | بدون | `{phone_number, password}` | همان پاسخ بالا؛ اشتباه → 401 |
-| `me/` | GET | JWT | — | `UserSerializer` (id, phone_number, role, first_name, last_name, birth_date, gender, is_phone_verified, is_active, و profileها) |
-| `me/` | PATCH | JWT | فیلدهای قابل‌ویرایش (first_name, last_name, birth_date, gender) | `UserSerializer` |
+| `me/` | GET | JWT | — | `UserSerializer` (id, phone_number, role, first_name, last_name, birth_date, gender, is_phone_verified, is_active, profileها) |
+| `me/` | PATCH | JWT | first_name, last_name, birth_date, gender | `UserSerializer` |
 
 نکات:
 - JWT payload شامل `user_id`, `phone_number`, `role` است.
-- پاسخ Login فیلد `user` را به‌صورت **ID** برمی‌گرداند (نه آبجکت)؛ اطلاعات کامل کاربر از `GET me/` می‌آید (در `LoginPage` بعد از ورود صدا زده می‌شود).
-- Passenger/Driver فقط با OTP وارد می‌شوند (بدون رمز). Admin با شماره + رمز. هر نقشی که از `password/login/` وارد شود و ادمین نباشد، Frontend پیام «فقط برای مدیر» نشان می‌دهد.
-- در `LoginPage`، اگر `otp/request/` با ۴۰۰ شکست بخورد، Frontend فرض می‌کند شماره جدید است، `register` را صدا می‌زند و دوباره OTP می‌خواهد (چون `otp.py` برای شماره‌ی ثبت‌نام‌نشده رفتارش دیده نشده). **اگر `apps/accounts/authentication/otp.py` را کاربر بدهد، این منطق باید با رفتار واقعی تطبیق داده شود.**
-- هیچ Endpoint برای **Refresh Token** در `urls.py` اکانت‌ها دیده نشد؛ فعلاً ۴۰۱ = خروج کامل. اگر جایی دیگر (مثلاً `token/refresh/`) وجود دارد، از کاربر بپرس و interceptor را به رفرش خودکار ارتقا بده.
+- پاسخ Login فیلد `user` را به‌صورت **ID** برمی‌گرداند؛ اطلاعات کامل از `GET me/` می‌آید.
+- Passenger/Driver فقط با OTP؛ Admin با شماره + رمز (اگر نقش ادمین نباشد، «فقط برای مدیر»).
+- در `LoginPage` اگر `otp/request/` با ۴۰۰ شکست بخورد، Frontend فرض می‌کند شماره جدید است، `register` و دوباره OTP. **اگر کاربر `apps/accounts/authentication/otp.py` را بدهد، این منطق باید با رفتار واقعی تطبیق داده شود.**
+- Endpoint **Refresh Token** در `urls.py` اکانت‌ها دیده نشد؛ فعلاً ۴۰۱ = خروج کامل.
 - **CORS:** `http://localhost:5173` باید در `CORS_ALLOWED_ORIGINS` بک‌اند باشد.
 
-### 6.6 تست مرورگر Phase 1 (چک‌لیست مرجع)
-
-1. `/passenger` بدون لاگین → `/login`؛ `/admin` بدون لاگین → `/admin/login`.
-2. ورود با OTP (کد از لاگ/کنسول بک‌اند) → رفتن به `/passenger` با JSON کاربر.
-3. کد غلط → فقط پیام خطا، بدون ریدایرکت.
-4. F5 → همچنان لاگین.
-5. تب Network: `GET me/` هدر `Authorization` دارد، `/auth/*` ندارد.
-6. مسافر روی `/admin` یا `/driver` → برگشت به `/passenger`.
-7. خراب کردن `access` در localStorage و رفرش → خروج و رفتن به `/login`.
-8. ورود ادمین در `/admin/login` → `/admin`؛ ورود با شماره‌ی مسافر → پیام «فقط برای مدیر».
-9. دکمه‌ی خروج → `/login`.
-
-### 6.7 اتصال WebSocket (برای Phase 5)
+### 6.5 اتصال WebSocket (برای Phase 5)
 
 ```
 ws://<host>/ws/realtime/?token=<JWT>
@@ -213,186 +219,182 @@ ws://<host>/ws/realtime/?token=<JWT>
 
 ---
 
-## 7. Phase 2 — نقشه (مرحله‌ی بعدی)
+## 7. Phase 2 — نقشه (انجام شد)
 
-### 7.1 کامپوننت اصلی: `FixedCenterMapPicker`
+### 7.1 فایل‌ها
 
-رفتار مثل اسنپ:
-- یک Marker ثابت وسط صفحه (با CSS، نه یک Marker واقعی Leaflet که حرکت می‌کند)
-- کاربر نقشه را Drag می‌کند؛ وقتی نقشه ساکن شد (`moveend` Event)، مختصات مرکز فعلی نقشه به‌عنوان نقطه انتخاب‌شده ثبت می‌شود
-- برای Origin و Destination، همین کامپوننت دوبار استفاده می‌شود (یک بار برای هرکدام، در دو مرحله یا دو نیمه صفحه)
+| فایل | کار |
+|---|---|
+| `services/map/geo.js` | `searchAddress(q, signal)` (Nominatim، `accept-language=fa`، `countrycodes=ir` — ثابت `COUNTRY`)، `reverseGeocode(point, signal)`، `getRoute(origin, destination, signal)` → `{distanceKm, durationMin, positions: [[lat,lng],...]}` (ترتیب GeoJSON برعکس شده) |
+| `components/map/FixedCenterMapPicker.jsx` | نقشه با سنجاق ثابت CSS وسط؛ پراپ‌ها: `initialCenter`, `zoom`, `target` (با تغییر آبجکت، `flyTo`)، `onChange`، `height`، `label`، `color`. خروجی `{latitude, longitude}` (۶ رقم اعشار) بعد از `moveend` و یک بار موقع mount. آدرس نقطه با Reverse Geocode و Debounce حدود ۸۰۰ms در پایین نشان داده می‌شود. ثابت export‌شده‌ی `TEHRAN` مرکز پیش‌فرض است. |
+| `components/map/AddressSearch.jsx` | جستجوی آدرس با Debounce ۸۰۰ms (حداقل ۳ حرف) و Dropdown نتایج؛ `onSelect({label, latitude, longitude})` |
+| `components/map/RoutePreviewMap.jsx` | نمایش مسیر با `Polyline` + دو `CircleMarker` (سبز مبدأ، قرمز مقصد) و `fitBounds`. عمداً از `Marker` پیش‌فرض Leaflet استفاده نمی‌شود (آیکن‌هایش با Bundler مشکل دارد). |
+| `pages/MapTestPage.jsx` | صفحه‌ی تست موقت `/map-test` (مبدأ → مقصد → مسیر + JSON بدنه‌ی Backend) |
 
-خروجی همیشه:
-```js
-{ latitude: number, longitude: number }
-```
+### 7.2 نکات فنی
 
-یادآوری Leaflet: CSS آن (`leaflet/dist/leaflet.css`) باید Import شود و ارتفاع کانتینر نقشه صریح تعریف شود.
-
-### 7.2 جستجوی آدرس — Nominatim
-
-```
-GET https://nominatim.openstreetmap.org/search?q=<query>&format=json&limit=5
-```
-
-⚠️ Nominatim نیاز به شناسایی کلاینت و Rate Limit (حدود ۱ Request در ثانیه) دارد — برای دمو کافی است، برای Production باید Self-hosted شود. جستجو را Debounce کن.
-
-### 7.3 مسیریابی — OSRM
-
-```
-GET https://router.project-osrm.org/route/v1/driving/{lng1},{lat1};{lng2},{lat2}?overview=full&geometries=geojson
-```
-
-خروجی GeoJSON است؛ توجه: ترتیب مختصات در GeoJSON/OSRM به‌صورت `[lng, lat]` است ولی `<Polyline>` در Leaflet `[lat, lng]` می‌خواهد (باید برعکس شود).
-
-⚠️ سرور Demo عمومی OSRM فقط برای تست/دمو مجاز است.
+- CSS لیفلت (`leaflet/dist/leaflet.css`) در خود کامپوننت‌ها Import می‌شود و ارتفاع کانتینر صریح است. کانتینر نقشه `isolation: isolate` دارد تا z-indexهای Leaflet روی Dropdown و بقیه‌ی UI نیفتد.
+- Nominatim: مرورگر اجازه‌ی ست کردن `User-Agent` نمی‌دهد؛ برای دمو `Referer` خودکار کافی است. Rate Limit حدود ۱ ریکوئست در ثانیه (به همین دلیل Debounce). برای Production باید Self-host شود.
+- OSRM Demo عمومی فقط برای تست/دمو مجاز است.
+- مرکز پیش‌فرض تهران است و جستجو روی ایران محدود شده (برای تغییر، `TEHRAN` و `COUNTRY` را عوض کن).
 
 ---
 
-## 8. Phase 3 — Driver Flow
+## 8. Phase 3 — Driver Flow (انجام شد)
 
-### 8.0 پیش‌نیاز: درخواست راننده شدن (جدید — از `views.py` واقعی)
+### 8.0 درخواست راننده شدن
 
-همه‌ی کاربران جدید **Passenger** هستند. برای راننده شدن باید فرم زیر پر شود و Admin تأیید کند. تا قبل از تأیید، Role عوض نمی‌شود، پس صفحه‌ی `/driver` برای او قابل‌دسترسی نیست.
+همه‌ی کاربران جدید **Passenger** هستند. برای راننده شدن فرم زیر پر می‌شود و Admin تأیید می‌کند. تا قبل از تأیید، Role عوض نمی‌شود.
 
 ```
 POST /api/accounts/driver/apply/
 Auth: JWT, IsPassenger
-Body:
-{
-  "national_id": "1234567890",      // دقیقاً ۱۰ رقم
-  "license_number": "...",
-  "vehicle_plate": "...",
-  "vehicle_model": "...",
-  "vehicle_color": "..."
-}
+Body: { national_id (دقیقاً ۱۰ رقم), license_number, vehicle_plate, vehicle_model, vehicle_color }
 
-Response 201:
-{ "id": "<uuid>", "national_id", "license_number", "vehicle_plate", "vehicle_model",
-  "vehicle_color", "status", "rejection_reason", "created_at", "updated_at" }
-// 400 {detail} در خطاهای Service (مثلاً درخواست تکراری)
+Response 201: { id, national_id, license_number, vehicle_plate, vehicle_model,
+                vehicle_color, status, rejection_reason, created_at, updated_at }
+// 400 {detail} در خطاهای Service؛ DriverApplication رابطه‌ی OneToOne با User دارد (درخواست تکراری خطا می‌دهد)
 ```
 
-- `status` فقط خواندنی است؛ مقادیر قابل‌برسی در Admin: `approved` / `rejected`.
-- در صفحه‌ی مسافر یک بخش/دکمه‌ی «درخواست راننده شدن» بگذار و وضعیت/دلیل رد را نشان بده (Endpoint «وضعیت درخواست خودم» در `urls.py` دیده نشد؛ در صورت نیاز از کاربر بپرس).
-- ⚠️ **بعد از تأیید Admin، Role در JWT و Auth Store قدیمی می‌ماند.** کاربر باید دوباره وارد شود تا توکن با نقش `driver` گرفته شود (یا اگر Refresh وجود دارد، توکن را رفرش کن). این را در UI صریح بگو («درخواست شما تأیید شد؛ دوباره وارد شوید»).
+- `DriverApplication.Status`: `pending` (در انتظار بررسی) / `approved` (تأیید شده) / `rejected` (رد شده)؛ `rejection_reason` متن اختیاری.
+- **Endpoint «وضعیت درخواست خودم» وجود ندارد** (در `urls.py` نیست)، پس بعد از رفرش وضعیت `pending/rejected` در UI قابل نمایش نیست؛ فقط تأیید نهایی با تغییر نقش مشخص می‌شود. اگر کاربر چنین Endpointی دارد یا بساز، فرم را به آن وصل کن.
+- در `PassengerHome` هنگام mount، `GET me/` صدا زده می‌شود و `setUser` + `setRole(me.role)`؛ اگر ادمین درخواست را تأیید کرده باشد، نقش `driver` می‌شود و `ProtectedRoute` خودکار به `/driver` می‌برد.
+- ⚠️ JWT قدیمی (با Claim نقش `passenger`) می‌ماند. برای REST مشکلی ندارد (کاربر از DB خوانده می‌شود)، ولی اگر در Phase 5 اتصال WebSocket نقش را از توکن بخواند و رد کند، باید یک بار خروج و ورود مجدد انجام شود (یا Refresh اگر موجود باشد).
 
-### 8.1 صفحه پیش‌نمایش قیمت (قبل از ثبت مسیر)
+### 8.1 پیش‌نمایش قیمت
 
 ```
 POST /api/settlement/fare-preview/
-Auth: IsDriver
-Body:
-{
-  "origin": {"latitude": 35.70, "longitude": 51.30},
-  "destination": {"latitude": 35.70, "longitude": 51.31}
-}
+Auth: JWT, IsDriverOrPassenger        ← هر دو نقش می‌توانند صدا بزنند (نه فقط Driver)
+Body: { origin: {latitude, longitude}, destination: {latitude, longitude} }
 
-Response:
-{
-  "distance_km": 8.14,
-  "fare_per_km": 50000,
-  "base_fare": 407000,
-  "max_discount_percent": 30.00
-}
+Response 200: { distance_km, fare_per_km, base_fare, max_discount_percent }
+Response 400: { detail: "<پیام فارسی>" }   // EligibilityError: ساعت/منطقه‌ی ممنوع و ...
 ```
 
-از `max_discount_percent` برای محدود کردن اسلایدر تخفیف در UI استفاده کن (راننده قیمت پایه قبل از تخفیف را می‌بیند و تخفیف را تا سقف Policy انتخاب می‌کند؛ مسافر قیمت نهایی را می‌بیند).
-اگر `400` برگشت (ساعت/منطقه ممنوع)، پیام خطا را نشان بده و اجازه ادامه نده.
-واحد پول: **تومان**.
+- `max_discount_percent` = سقف نهایی تخفیف؛ اسلایدر UI فقط تا همین مقدار (اعشاری) می‌رود.
+- `PointInputSerializer` در settlement اعتبارسنجی بازه‌ی lat/lng ندارد؛ در `intent` دارد.
+- پیش‌نمایش فقط یک بار موقع ورود به مرحله‌ی جزئیات گرفته می‌شود. بعد از تغییر Policy در بک‌اند، کاربر باید صفحه را رفرش کند و مسیر را دوباره تأیید کند.
+- «قیمت تقریبی برای مسافر» در UI فقط یک تخمین است (`base_fare × (1 − discount/100)`)؛ قیمت واقعی را Backend (`calculate_fare`) حساب می‌کند و بعد از ثبت در `final_price` می‌آید.
+- واحد پول: **تومان**. مقادیر Decimal (`discount_percent`, `final_price`, ...) ممکن است به‌صورت **رشته** برسند؛ همیشه `Number(...)` بزن. نمایش با `toman()` (`toLocaleString('fa-IR')`).
 
-### 8.2 ثبت مسیر + تخفیف (یک Endpoint، کل Flow پشت صحنه)
+### 8.2 ثبت مسیر + تخفیف
 
 ```
 POST /api/intent/create/
-Auth: IsDriver
-Body:
+Auth: JWT, IsDriver
+Body: { origin, destination, discount_percent (float, >0), duration_minutes (اختیاری، int ≥ 1) }
+
+Response 201: DriverIntent (ساختار در 8.4)
+```
+
+پشت صحنه: Create → Lock Destination → Eligibility → Activate Intent → Create Auction (`create_and_activate_intent`). خطاها `BusinessLogicError` (زیرکلاس APIException) هستند و DRF پاسخ مناسب می‌دهد. مبدأ = مقصد → خطای Serializer (`non_field_errors`).
+
+### 8.3 Intent فعلی و لغو
+
+```
+GET  /api/intent/me/       → 200 DriverIntent | 404 {detail: "Intent فعالی یافت نشد."}
+POST /api/intent/cancel/   → Body خالی؛ 200 DriverIntent لغوشده | 404 {detail: "Intent فعالی برای لغو کردن یافت نشد."}
+POST /api/intent/complete/ → Body {intent_id}؛ (Endpoint موجود، فعلاً در Frontend استفاده نشده)
+POST /api/intent/admin/list/ → فقط Admin؛ Body {page, page_size}؛ پاسخ {count, page, page_size, results}
+```
+
+### 8.4 ساختار `DriverIntent` (خروجی `DriverIntentSerializer`)
+
+```json
 {
-  "origin": {"latitude": ..., "longitude": ...},
-  "destination": {"latitude": ..., "longitude": ...},
-  "discount_percent": 10,
-  "duration_minutes": 10   // اختیاری
+  "id": "<uuid>", "driver_id": "<uuid>",
+  "origin_point": "SRID=4326;POINT (...)", "destination_point": "SRID=4326;POINT (...)",
+  "status": "<مقدار خام — برچسب فارسی/مقادیر Status مدل Intent هنوز دیده نشده>",
+  "locked_at": "...", "locked_destination": {"locked_point": "...", "locked_at": "..."},
+  "discount_percent": null | "10.00", "final_price": null | "126360.00",
+  "created_at": "...", "updated_at": "..."
 }
-
-Response 201: DriverIntent کامل، شامل discount_percent و final_price
 ```
 
-### 8.3 چک وضعیت Intent فعلی
+`discount_percent` و `final_price` فقط وقتی Auction ساخته شده پر هستند، وگرنه `null`. `final_price` = فاصله × `fare_per_km` × (1 − تخفیف)، گردشده به ۲ رقم.
 
+### 8.5 موتور Policy (فقط Backend — Frontend فقط نتیجه را نشان می‌دهد)
+
+- **`PolicySetting`**: کلید/مقدار عددی (حداقل امتیاز راننده، سهمیه‌ی روزانه، آستانه‌های Matching، `fare_per_km` و ...) با پیش‌فرض‌ها در `defaults.py`.
+- **`DiscountCap`**: سقف تخفیف سراسری؛ اگر چند تا فعال باشد کمترین اعمال می‌شود.
+- **`RegionRule`**: `free` / `limited` (با `max_discount_percent`) / `blocked`؛ `boundary` به‌صورت GeoJSON با مختصات `[lng, lat]`.
+- **`TimeWindow`**: `allowed` / `blocked`، `days_of_week` (0=دوشنبه … 6=یکشنبه؛ خالی = همه‌ی روزها)، می‌تواند از نیمه‌شب رد شود، می‌تواند سراسری یا وابسته به یک RegionRule باشد. `blocked` همیشه بر `allowed` غلبه دارد و اگر حتی یک `allowed` فعال وجود داشته باشد، حراج فقط داخل آن‌ها مجاز است.
+- **سقف نهایی تخفیف** = کمترین مقدار بین `DiscountCap`های فعال و سقف منطقه‌ی `limited`.
+- موقع `create_auction`: Intent باید `ACTIVE` باشد و Auction قبلی نداشته باشد؛ تخفیف نباید از سقف بیشتر یا ≤ ۰ باشد (پیام فارسی «تخفیف نمی‌تواند بیشتر از X٪ باشد.»)؛ سهمیه‌ی روزانه‌ی راننده چک و مصرف می‌شود؛ مدت پیش‌فرض Auction از Policy می‌آید؛ سپس `_broadcast_new_offer` (Event `offer.new` برای مسافران).
+- ساعت یا منطقه‌ی ممنوع: هم در `fare-preview` (400) و هم موقع ثبت چک می‌شود. فرانت پیام را نشان می‌دهد و دکمه‌ی «ثبت مسیر» غیرفعال می‌ماند.
+- Frontend فعلاً مناطق ممنوع را روی نقشه نشان نمی‌دهد (Endpoint لیست مناطق دیده نشده).
+- یک بار «سقف تخفیف تغییر نمی‌کند» گزارش شد؛ علت: `DiscountCap` فعالِ سراسری ۳۰٪ بود و ویرایش روی آن ذخیره نشده بود. اگر دوباره پیش آمد، اول `DiscountCap` و `RegionRule` فعال را در Django shell ببین.
+
+### 8.6 فایل‌های Phase 3
+
+| فایل | کار |
+|---|---|
+| `services/driver/driverApi.js` | `applyForDriver`, `farePreview`, `createIntent`, `getMyIntent`, `cancelIntent` |
+| `components/driver/DriverApplyForm.jsx` | فرم درخواست راننده شدن؛ کد ملی ۱۰ رقمی سمت کلاینت چک می‌شود (ارقام فارسی نرمال می‌شوند) |
+| `pages/passenger/PassengerHome.jsx` | پنل مسافر (فعلاً فقط اطلاعات پایه + فرم راننده شدن + خروج) |
+| `components/driver/IntentCreateFlow.jsx` | مبدأ → مقصد (نقشه Fixed-Center + جستجو) → جزئیات: مسیر، مسافت، کرایه‌ی پایه، اسلایدر تخفیف، مدت اعتبار اختیاری، «ثبت مسیر» |
+| `components/driver/IntentWaiting.jsx` | «در انتظار مسافر»: وضعیت، تخفیف، قیمت نهایی، دکمه‌ی «بروزرسانی وضعیت» (دستی) و «لغو مسیر» |
+| `pages/driver/DriverHome.jsx` | `GET intent/me/` موقع mount: 404 → فرم ثبت، وگرنه صفحه‌ی انتظار؛ پیام‌های لغو/منقضی بالای صفحه |
+| `components/common/ui.js` | استایل‌ها و `toman()` |
+
+در Phase 5 دکمه‌ی «بروزرسانی وضعیت» با Eventهای `auction.expired` / `auction.accepted` جایگزین (یا تکمیل) شود. مقدار خام `status` را اگر کاربر `models.py` اپ intent را بدهد با برچسب فارسی نشان بده.
+
+### 8.7 چک‌لیست تست مرورگر (Phase 2 و 3)
+
+**ساختار:** `npm run build` بدون خطا؛ `/passenger` و `/driver` بدون لاگین → `/login`.
+
+**محتوا:**
+1. `/map-test`: کشیدن نقشه → سنجاق بالا می‌آید و مختصات/آدرس بعد از ساکن شدن عوض می‌شود؛ جستجوی آدرس و پرواز؛ مبدأ → مقصد → مسیر با مسافت/زمان و JSON `{origin, destination}`؛ در Network فقط یک ریکوئست Nominatim بعد از هر مکث.
+2. مسافر جدید → `/passenger` → کد ملی ۹ رقمی خطای کلاینت می‌دهد؛ فرم درست «ثبت شد»؛ ثبت دوباره خطای بک‌اند.
+3. تأیید ادمین (با curl، چون پنل در Phase 7 است):
+```bash
+BASE=http://localhost:8000/api/accounts
+H='Content-Type: application/json'
+curl -s -X POST $BASE/auth/password/login/ -H "$H" -d '{"phone_number":"<admin>","password":"<pass>"}'
+curl -s -X POST $BASE/admin/driver-applications/ -H "$H" -H "Authorization: Bearer <access>" -d '{}'
+curl -s -X POST $BASE/admin/driver-applications/review/ -H "$H" -H "Authorization: Bearer <access>" -d '{"application_id":"<id>","status":"approved"}'
 ```
-GET /api/intent/me/
-Auth: IsDriver
-
-Response 200: DriverIntent فعلی
-Response 404: Intent فعالی نیست
-```
-
-بعد از Phase 5 (Realtime)، این صفحه دیگر نیازی به Polling ندارد — با Event `offer.new`/`auction.accepted` آپدیت می‌شود.
-
-### 8.4 لغو Intent
-
-```
-POST /api/intent/cancel/
-Auth: IsDriver
-Body: (خالی)
-```
+بعد رفرش `/passenger` → خودکار `/driver`.
+4. راننده: مبدأ/مقصد → مرحله‌ی جزئیات با مسافت، کرایه و اسلایدر (سقف = `max_discount_percent`). در Network: `fare-preview` و `intent/create` با `discount_percent` عددی.
+5. «ثبت مسیر» → «در انتظار مسافر»؛ رفرش صفحه همچنان همان صفحه؛ «لغو مسیر» → برگشت به انتخاب مسیر با پیام.
+6. Policy: `TimeWindow` بلاک‌شده (سراسری) یا `RegionRule` با `blocked` دور مبدأ → پیام خطا و دکمه‌ی غیرفعال؛ سهمیه‌ی روزانه روی ۱ → ثبت دوم خطا.
 
 ---
 
-## 9. Phase 4 — Passenger Flow
+## 9. Phase 4 — Passenger Flow (مرحله‌ی بعدی)
+
+**پیش از شروع از کاربر بخواه:** `apps/auction/views.py` و `apps/matching/views.py` (و در صورت نیاز `serializers.py` هرکدام) — برای Body دقیق Accept/Reject، خطاها و اینکه آیا Endpointی برای «درخواست فعلی مسافر» (بازیابی وضعیت بعد از Refresh) وجود دارد.
+
+قابل استفاده‌ی مجدد: `FixedCenterMapPicker`, `AddressSearch`, `RoutePreviewMap`, `ui.js`, `getRoute`. `fare-preview` برای مسافر هم مجاز است (`IsDriverOrPassenger`) اگر نمایش کرایه‌ی تقریبی لازم شد. `PassengerHome` فعلاً فقط شامل اطلاعات پایه و فرم راننده شدن است و باید جریان درخواست سفر به آن اضافه شود.
 
 ### 9.1 ثبت درخواست سفر
 
 ```
 POST /api/matching/request/
 Auth: IsPassenger
-Body:
-{
-  "origin": {"latitude": ..., "longitude": ...},
-  "destination": {"latitude": ..., "longitude": ...}
-}
+Body: { origin: {latitude, longitude}, destination: {latitude, longitude} }
 
 Response 201 (بدون Match):
-{
-  "id": "...",
-  "passenger_id": "...",
-  "origin_point": "SRID=4326;POINT (...)",
-  "destination_point": "SRID=4326;POINT (...)",
-  "status": "no_match",
-  "matches": [],
-  "created_at": "...",
-  "updated_at": "..."
-}
+{ "id", "passenger_id", "origin_point": "SRID=4326;POINT (...)", "destination_point": "...",
+  "status": "no_match", "matches": [], "created_at", "updated_at" }
 
 Response 201 (با Match):
-{
-  "id": "...",
-  "status": "matched",
+{ "id", "status": "matched",
   "matches": [
-    {
-      "id": "<offer_id>",
-      "auction_id": "...",
-      "driver_id": "...",
-      "compatibility_score": 0.94,
-      "status": "pending",
-      "final_price": 126360,
-      "discount_percent": 10,
-      "created_at": "...",
-      "updated_at": "..."
-    }
-    // ممکن است چند Match هم‌زمان باشد — لیست را به‌صورت کارت‌های
-    // قابل‌مقایسه نمایش بده (نه فقط یکی)
+    { "id": "<offer_id>", "auction_id", "driver_id", "compatibility_score": 0.94,
+      "status": "pending", "final_price": 126360, "discount_percent": 10,
+      "created_at", "updated_at" }
+    // ممکن است چند Match هم‌زمان باشد — کارت‌های قابل‌مقایسه (نه فقط یکی)
   ],
-  "created_at": "...",
-  "updated_at": "..."
-}
+  "created_at", "updated_at" }
 ```
 
-⚠️ **نکته معماری مهم:** `matches` یک آرایه است، نه یک Object تکی. مسافر می‌تواند بین چند راننده یکی را انتخاب کند — دقیقاً مثل اسنپ که چند گزینه نشان می‌دهد.
+⚠️ `matches` یک آرایه است؛ مسافر می‌تواند بین چند راننده یکی را انتخاب کند (مثل اسنپ).
 
-### 9.2 Accept / Reject یک پیشنهاد مشخص
+### 9.2 Accept / Reject یک پیشنهاد
 
-جزئیات دقیق Body این دو Endpoint (این‌که کدام `id` باید فرستاده شود — `auction_id`) در این سند مشخص نیست. **قبل از این بخش از کاربر بخواه `apps/auction/views.py` را بفرستد.**
+Body دقیق (کدام `id` — احتمالاً `auction_id`) مشخص نیست؛ از `apps/auction/views.py` بخوان، حدس نزن.
 
 ```
 POST /api/auction/accept/
@@ -430,15 +432,15 @@ ws://<host>/ws/realtime/?token=<JWT>
 | `offer.new` | Passenger | `{id, auction_id, driver_id, compatibility_score, status, final_price, discount_percent, created_at, updated_at}` | مستقیم به لیست `matches` اضافه کن — **بدون Request جدید** |
 | `offer.gone` | Passenger | `{id, auction_id}` | همان آیتم را از لیست `matches` حذف کن |
 | `auction.expired` | Driver | `{auction_id}` | نمایش «مسیرت منقضی شد» |
-| `auction.accepted` | Driver | `{auction_id, trip_id}` | برو به صفحه Trip، با `trip_id` یک `GET` بزن برای جزئیات کامل |
+| `auction.accepted` | Driver | `{auction_id, trip_id}` | برو به صفحه Trip، با `trip_id` یک `GET` بزن |
 | `trip.started` | Passenger | `{trip_id}` | با `trip_id` یک `GET` بزن، صفحه را به «سفر در حال انجام» عوض کن |
 | `trip.completed` | Driver + Passenger | `{trip_id, final_fare}` (فقط برای Passenger) | صفحه را به «سفر تمام شد» ببر، مبلغ نهایی را نشان بده |
 | `sos.activated` | Admin فقط | `{sos_id, trip_id, note}` | (فقط پنل Admin) |
 | `sos.resolved` | Passenger که SOS زده + Admin | `{sos_id}` | پیام «وضعیت اضطراری حل شد» |
 
-**قانون مهم:** فقط `offer.new` داده کافی برای نمایش مستقیم دارد. بقیه Eventها فقط یک شناسه می‌فرستند — بعدش باید یک `GET` تکمیلی زد (مثلاً `GET /api/trip/current/`).
+**قانون مهم:** فقط `offer.new` داده کافی برای نمایش مستقیم دارد. بقیه Eventها فقط شناسه می‌فرستند — بعدش یک `GET` تکمیلی بزن (مثلاً `GET /api/trip/current/`).
 
-⚠️ **محدودیت شناخته‌شده:** اگر کاربر آفلاین باشد (اتصال WebSocket باز نباشد)، پیام گم می‌شود — این لایه فقط برای وضعیت لحظه‌ای است، Persistent نیست. بعد از هر Reconnect یا Refresh، حتماً یک `GET` برای گرفتن وضعیت فعلی بزن (مثلاً `GET /api/intent/me/` یا معادل Passenger).
+⚠️ **محدودیت:** اگر کاربر آفلاین باشد، پیام گم می‌شود (Persistent نیست). بعد از هر Reconnect یا Refresh حتماً `GET` وضعیت فعلی بزن (`GET /api/intent/me/` برای راننده یا معادل مسافر).
 
 ---
 
@@ -459,7 +461,6 @@ POST /api/trip/complete/  (Driver)
 ```
 POST /api/trip/cancel/
 Auth: IsDriverOrPassenger
-
 Body: {}
 ```
 
@@ -472,21 +473,14 @@ Body: {"method": "wallet" | "card" | "cash"}
 
 ⚠️ مبلغ از `trip.final_fare` روی سرور خوانده می‌شود — Frontend مبلغ نمی‌فرستد.
 
-ZarinPal Sandbox فعال است؛ Flow کامل (Authority → StartPay → Callback → Verify) را از کاربر بخواه مستند/کد دقیق آن (Redirect URL، صفحه Callback) را بفرستد چون در این سند نیست.
+ZarinPal Sandbox فعال است؛ Flow کامل (Authority → StartPay → Callback → Verify) را از کاربر بخواه مستند/کد دقیق آن (Redirect URL، صفحه Callback) را بفرستد.
 
 ### 11.3 SOS
 
 ```
 POST /api/safety/sos/
-Body:
-{
-  "trip_id": "UUID",
-  "note": "...",
-  "location": {          // اختیاری
-    "type": "Point",
-    "coordinates": [longitude, latitude]
-  }
-}
+Body: { "trip_id": "UUID", "note": "...",
+        "location": { "type": "Point", "coordinates": [longitude, latitude] }  // اختیاری }
 ```
 
 ---
@@ -496,7 +490,7 @@ Body:
 فقط برای دمو کافی است:
 - لیست SOSهای فعال (`POST /api/safety/admin/sos/list/`) + Resolve
 - لیست Tripها (`get_admin_trip_report` — Endpoint دقیقش را از کاربر بخواه)
-- بررسی درخواست‌های راننده شدن (جدید، از `views.py` اکانت‌ها):
+- بررسی درخواست‌های راننده شدن:
 
 ```
 POST /api/accounts/admin/driver-applications/
@@ -509,22 +503,24 @@ Body: {"application_id": "<uuid>", "status": "approved" | "rejected", "rejection
 Response 200: DriverApplication به‌روزشده | 404 اگر پیدا نشد
 ```
 
-- کاربران (اختیاری برای دمو):
+- کاربران (اختیاری):
 
 ```
 GET  /api/accounts/admin/users/?role=driver&search=0939&page=1&page_size=20   (Query String!)
 POST /api/accounts/admin/users/detail/   Body: {"user_id": "<uuid>"}
 ```
 
-قرارداد Pagination لیست‌های Admin (اکثر Endpointها):
+- لیست Intentها (اختیاری): `POST /api/intent/admin/list/` با Body `{page, page_size}`؛ هر آیتم شامل `driver_phone_number`, `driver_full_name`, `origin`/`destination` به‌صورت `{latitude, longitude}`, `status`, `discount_percent`, `final_price`.
+
+قرارداد Pagination لیست‌های Admin در سند اولیه:
 
 ```
 Request:  {"page": 1, "page_size": 20}
 Response: {"page": 1, "page_size": 20, "total": 100, "results": [...]}
 ```
 
-⚠️ **ناسازگاری‌های شناخته‌شده در اکانت‌ها (بک‌اند را تغییر نده، فقط در Frontend هندل کن):**
-- Pagination اکانت‌ها فیلد **`count`** برمی‌گرداند، نه `total`.
+⚠️ **ناسازگاری‌های شناخته‌شده (بک‌اند را تغییر نده، فقط در Frontend هندل کن):**
+- Pagination اکانت‌ها (`driver-applications`, `admin/users`) و Intent (`intent/admin/list`) فیلد **`count`** برمی‌گردانند، نه `total`. برای هر Endpoint جدید قبل از فرض، پاسخ واقعی را چک کن.
 - `admin/users/` با **Query String** (GET) کار می‌کند، نه Body.
 
 ---
@@ -532,10 +528,12 @@ Response: {"page": 1, "page_size": 20, "total": 100, "results": [...]}
 ## 13. Phase 8 — Polish
 
 - Loading/Skeleton States برای هر Request
-- انیمیشن ورود/خروج کارت‌های `offer.new`/`offer.gone` (چون اینجا افکت "زنده بودن" بیشتر از همه‌جا به چشم می‌آید)
+- انیمیشن ورود/خروج کارت‌های `offer.new`/`offer.gone` (افکت «زنده بودن»)
 - Responsive (حداقل موبایل، چون کاربر واقعی روی موبایل استفاده می‌کند)
 - Dark/Light یا حداقل یک تم رنگی منسجم — برای ارائه به شرکت بزرگ ظاهر مهم است
-- ظاهر فعلی Login/Landing عمداً ساده (استایل inline) است و باید در این فاز با یک سیستم طراحی یکپارچه جایگزین شود
+- ظاهر فعلی همه‌ی صفحه‌ها عمداً ساده (استایل inline و `components/common/ui.js`) است و باید با یک سیستم طراحی یکپارچه جایگزین شود
+- Code-splitting (lazy import) صفحه‌های نقشه برای رفع هشدار حجم Bundle
+- حذف `/map-test` و بازبینی `npm audit`
 
 ---
 
@@ -543,13 +541,16 @@ Response: {"page": 1, "page_size": 20, "total": 100, "results": [...]}
 
 ```text
 - Backend را بازنویسی نکن؛ فقط مصرف‌کننده API باش
+- قوانین تجاری (سقف تخفیف، ساعت/منطقه ممنوع، سهمیه، قیمت) را در Frontend تکرار نکن؛ از Backend بخوان و پیام خطایش را نشان بده
 - مبلغ پرداخت را هیچ‌وقت از Frontend محاسبه/ارسال نکن — همیشه از Backend بخوان
 - notify_* Eventها را به‌عنوان تنها منبع Truth استفاده نکن — بعد از هر Event محدود (غیر از offer.new)، حتماً GET تکمیلی بزن
 - سرورهای رایگان Nominatim/OSRM را فقط برای دمو/توسعه استفاده کن؛ قبل از هر ادعای Production به کاربر یادآوری کن باید Self-host شوند
 - هر فاز را کامل و تست‌شده تحویل بده قبل از رفتن به فاز بعد
-- مسیرهای API را در authApi-مانند فایل‌ها با BASE + مسیر نسبی بنویس؛ پیشوند را دوبار تکرار نکن
+- مسیرهای API را با BASE + مسیر نسبی بنویس؛ پیشوند را دوبار تکرار نکن؛ Importها نسبی باشند
+- مقادیر Decimal بک‌اند ممکن است رشته باشند؛ قبل از محاسبه/نمایش Number() بزن
 - خروجی کوتاه و آماده‌ی استفاده بده؛ کاربر ترجیح می‌دهد کد کامل و قابل‌کپی بگیرد و بک‌اند خودش را می‌داند
 - برای هر فاز، ساختار (Build/مسیرها) و محتوا (رفتار واقعی) را جدا تست کن (روند Validation-first کاربر)
+- هر جا جزئیات دقیق یک API کم بود، از کاربر فایل مربوطه را بخواه؛ حدس نزن و فرض‌هایت را صریح اعلام کن
 ```
 
 ---
@@ -557,12 +558,15 @@ Response: {"page": 1, "page_size": 20, "total": 100, "results": [...]}
 ## 15. چه چیزهایی را باید از کاربر بپرسی (حدس نزن)
 
 ```text
-- apps/auction/views.py              → Body دقیق Accept/Reject (Phase 4)
-- apps/accounts/authentication/otp.py → رفتار OTP برای شماره‌ی ثبت‌نام‌نشده؛ Refresh Token هست یا نه
-- ZarinPal Flow / Callback            → Phase 6
-- Endpoint گزارش Trip برای Admin      → Phase 7
-- Endpoint «Trip/درخواست فعلی مسافر»   → برای بازیابی وضعیت بعد از Refresh
+- apps/auction/views.py (+ serializers)  → Body دقیق Accept/Reject (Phase 4)
+- apps/matching/views.py (+ serializers) → خطاها، لغو، و Endpoint «درخواست فعلی مسافر» برای بازیابی بعد از Refresh (Phase 4)
+- apps/intent/models.py                  → مقادیر Status برای برچسب فارسی (اختیاری)
+- apps/accounts/authentication/otp.py    → رفتار OTP برای شماره‌ی ثبت‌نام‌نشده؛ Refresh Token هست یا نه
+- ZarinPal Flow / Callback               → Phase 6
+- Endpoint گزارش Trip برای Admin         → Phase 7
 - Endpoint وضعیت درخواست راننده شدن توسط خود کاربر (اگر وجود دارد)
+- Endpoint لیست مناطق/پنجره‌های ممنوع (اگر بخواهیم روی نقشه نشان دهیم)
+- preview_fare و check_auction_allowed (settlement/auction services) و defaults.py → فقط اگر لازم شد قوانین Policy را دقیق‌تر توی UI توضیح بدهیم
 ```
 
 ---
@@ -572,7 +576,9 @@ Response: {"page": 1, "page_size": 20, "total": 100, "results": [...]}
 ```text
 Frontend یک اپلیکیشن React (پوشه‌ی frontend/) با Leaflet/OpenStreetMap (رایگان، مرکز-ثابت مثل اسنپ) است
 که روی Backend کامل Hamsuo (Django+DRF+Channels) سوار می‌شود.
-Phase 0 و 1 (Auth با OTP/Password + Landing) انجام شده؛ مرحله‌ی بعد Phase 2 (MapPicker).
-ترتیب: Map → Driver Flow → Passenger Flow → WebSocket → Trip/Payment/SOS → Admin → Polish.
-هر جا جزئیات دقیق یک API کم بود، از کاربر فایل مربوطه را بخواه، حدس نزن.
+Phase 0 تا 3 انجام شده (Auth با OTP/Password، Landing، نقشه، جریان راننده شامل درخواست راننده شدن،
+پیش‌نمایش قیمت، ثبت/لغو Intent با Policy از Backend). مرحله‌ی بعد Phase 4 (Passenger Flow)؛ ابتدا
+apps/auction/views.py و apps/matching/views.py را از کاربر بگیر.
+ترتیب: Passenger Flow → WebSocket → Trip/Payment/SOS → Admin → Polish.
+هیچ قانون تجاری‌ای را در Frontend تکرار نکن و جزئیات ناشناخته‌ی API را حدس نزن.
 ```

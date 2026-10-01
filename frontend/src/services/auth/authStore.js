@@ -12,6 +12,7 @@ export const useAuthStore = create(
       setSession: ({ access, refresh, user, role }) =>
         set({ access, refresh, userId: user, role: role?.toLowerCase() }),
       setUser: (user) => set({ user }),
+      setRole: (role) => set({ role: role?.toLowerCase() }),
       logout: () =>
         set({ access: null, refresh: null, userId: null, role: null, user: null }),
     }),
