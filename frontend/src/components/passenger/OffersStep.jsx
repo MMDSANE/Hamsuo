@@ -40,7 +40,11 @@ export default function OffersStep({ menu }) {
 
   async function accept(m) {
     setBusyId(m.auction_id); setError('');
-    try { await acceptOffer(m.auction_id); setAccepted(m); }
+    try {
+      await acceptOffer(m.auction_id);
+      window.dispatchEvent(new Event('hamsuo:refresh-trip'));
+      setAccepted(m);
+    }
     catch (e) { setError(getErrorMessage(e)); setBusyId(null); }
   }
 

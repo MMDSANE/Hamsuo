@@ -12,9 +12,19 @@ from rest_framework import serializers
 from .models import Trip, TripPassenger
 
 
+def _point(p):
+    """PointField → {"latitude": ..., "longitude": ...} یا None"""
+    if p is None:
+        return None
+    return {"latitude": p.y, "longitude": p.x}
+
+
 class TripPassengerSerializer(serializers.ModelSerializer):
     """
-    اطلاعات یک مسافر داخل Trip را برمی‌گرداند.
+    اطلاعات یک مسافر داخل Trip.
+
+    pickup / dropoff: اگر pickup_point و dropoff_point روی TripPassenger
+    خالی باشند، از PassengerRequest مربوط به Offer پذیرفته‌شده خوانده می‌شوند.
     """
 
     passenger_id = serializers.UUIDField(
@@ -22,25 +32,53 @@ class TripPassengerSerializer(serializers.ModelSerializer):
         read_only=True,
     )
 
+    pickup = serializers.SerializerMethodField()
+    dropoff = serializers.SerializerMethodField()
+
+    passenger_phone = serializers.CharField(
+        source="passenger.phone_number",
+        read_only=True,
+    )
+
     class Meta:
         model = TripPassenger
         fields = [
             "passenger_id",
+            "passenger_phone",
             "pickup_point",
             "dropoff_point",
+            "pickup",
+            "dropoff",
             "status",
             "created_at",
         ]
         read_only_fields = fields
+
+    def _request(self, obj):
+        offer = obj.auction_offer
+        return offer.passenger_request if offer else None
+
+    def get_pickup(self, obj):
+        point = obj.pickup_point
+        if point is None:
+            req = self._request(obj)
+            point = req.origin_point if req else None
+        return _point(point)
+
+    def get_dropoff(self, obj):
+        point = obj.dropoff_point
+        if point is None:
+            req = self._request(obj)
+            point = req.destination_point if req else None
+        return _point(point)
 
 
 class TripSerializer(serializers.ModelSerializer):
     """
     اطلاعات کامل Trip برای Frontend.
 
-    هیچ IDای برای عملیات داخل URL استفاده نمی‌شود.
-    trip_id فقط در Response وجود دارد تا Frontend بتواند
-    رکورد را در State خودش شناسایی کند.
+    origin / destination: مسیر قفل‌شده‌ی راننده (از Intent مربوط به Auction)
+    discount_percent: تخفیف Auction
     """
 
     passengers = TripPassengerSerializer(
@@ -56,6 +94,15 @@ class TripSerializer(serializers.ModelSerializer):
         allow_null=True,
     )
 
+    driver_phone = serializers.CharField(
+        source="driver.phone_number",
+        read_only=True,
+    )
+
+    origin = serializers.SerializerMethodField()
+    destination = serializers.SerializerMethodField()
+    discount_percent = serializers.SerializerMethodField()
+
     class Meta:
         model = Trip
 
@@ -64,15 +111,33 @@ class TripSerializer(serializers.ModelSerializer):
             "status",
             "route_polyline",
             "final_fare",
+            "discount_percent",
+            "origin",
+            "destination",
             "started_at",
             "ended_at",
             "created_at",
             "updated_at",
+
+            "driver_phone",
             "passengers",
         ]
 
         read_only_fields = fields
 
+    def _intent(self, obj):
+        return obj.auction.driver_intent if obj.auction_id else None
+
+    def get_origin(self, obj):
+        intent = self._intent(obj)
+        return _point(intent.origin_point) if intent else None
+
+    def get_destination(self, obj):
+        intent = self._intent(obj)
+        return _point(intent.destination_point) if intent else None
+
+    def get_discount_percent(self, obj):
+        return obj.auction.discount_percent if obj.auction_id else None
 
 # ============================================================
 # Admin Trip Report Serializers
@@ -113,6 +178,7 @@ class AdminTripPassengerSerializer(serializers.ModelSerializer):
         read_only=True,
         allow_null=True,
     )
+
 
     class Meta:
         model = TripPassenger

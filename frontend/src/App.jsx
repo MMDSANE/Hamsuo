@@ -7,6 +7,8 @@ import DriverHome from './pages/driver/DriverHome';
 import MapTestPage from './pages/maptest/MapTestPage';
 import ProtectedRoute from './components/auth/ProtectedRoute';
 import { useAuthStore } from './services/auth/authStore';
+import TripGate from './components/trip/TripGate';
+
 
 function AdminPlaceholder() {
   const { role, user, logout } = useAuthStore();
@@ -19,6 +21,7 @@ function AdminPlaceholder() {
   );
 }
 
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -29,10 +32,10 @@ export default function App() {
         <Route path="/map-test" element={<MapTestPage />} />
 
         <Route element={<ProtectedRoute roles={['passenger']} />}>
-          <Route path="/passenger" element={<PassengerHome />} />
+          <Route path="/passenger" element={<TripGate><PassengerHome /></TripGate>} />
         </Route>
         <Route element={<ProtectedRoute roles={['driver']} />}>
-          <Route path="/driver" element={<DriverHome />} />
+          <Route path="/driver" element={<TripGate><DriverHome /></TripGate>} />
         </Route>
         <Route element={<ProtectedRoute roles={['admin']} loginPath="/admin/login" />}>
           <Route path="/admin" element={<AdminPlaceholder />} />

@@ -4,7 +4,10 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { reverseGeocode } from '../../services/map/geo.js';
 
-export const TEHRAN = { latitude: 35.6892, longitude: 51.389 };
+export const TEHRAN = {
+  latitude: 35.69944,
+  longitude: 51.33778,
+};
 
 const T = {
   primary: '#2563EB',   // آبی اصلی همسو
