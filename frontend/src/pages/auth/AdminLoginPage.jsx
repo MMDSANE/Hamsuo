@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { passwordLogin, getMe } from '../../services/auth/authApi';
 import { getErrorMessage } from '../../services/api/client';
 import { useAuthStore } from '../../services/auth/authStore';
@@ -23,6 +23,7 @@ const T = {
 
 export default function AdminLoginPage() {
   const { access, role, setSession, setUser } = useAuthStore();
+  const navigate = useNavigate();
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -38,13 +39,21 @@ export default function AdminLoginPage() {
     setLoading(true);
     try {
       const data = await passwordLogin(normalizePhone(phone), password);
+
       if (data.role?.toLowerCase() !== 'admin') {
         setError('این بخش فقط برای مدیر است.');
         setLoading(false);
         return;
       }
+
       setSession(data);
-      getMe().then(setUser).catch(() => {});
+      const user = await getMe();
+      setUser(user);
+
+      // 👇 این خط هم ریدایرکت می‌کند و هم صفحه را رفرش می‌کند 👇
+      const targetPath = homePath(user?.role || role);
+      window.location.href = targetPath;
+
     } catch (err) {
       setError(getErrorMessage(err));
       setLoading(false);

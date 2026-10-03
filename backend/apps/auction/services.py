@@ -387,7 +387,9 @@ def accept_auction(
             auction=auction,
             passenger=passenger,
             status=AuctionOffer.Status.PENDING,
+            passenger_request__status=PassengerRequest.Status.MATCHED,
         )
+        .order_by("-passenger_request__created_at")
         .first()
     )
 
@@ -491,7 +493,9 @@ def reject_auction(
             auction=auction,
             passenger=passenger,
             status=AuctionOffer.Status.PENDING,
+            passenger_request__status=PassengerRequest.Status.MATCHED,
         )
+        .order_by("-passenger_request__created_at")
         .first()
     )
 

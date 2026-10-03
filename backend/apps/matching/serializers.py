@@ -65,8 +65,6 @@ class PassengerRequestCreateSerializer(serializers.Serializer):
 class PassengerRequestSerializer(serializers.ModelSerializer):
     """
     خروجی PassengerRequest برای کلاینت.
-
-    هر PassengerRequest می‌تواند چند Match داشته باشد.
     """
 
     passenger_id = serializers.UUIDField(
@@ -78,7 +76,6 @@ class PassengerRequestSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = PassengerRequest
-
         fields = [
             "id",
             "passenger_id",
@@ -89,14 +86,12 @@ class PassengerRequestSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
-
         read_only_fields = fields
 
     def get_matches(self, obj):
         """
         تمام Matchهای مربوط به این PassengerRequest را برمی‌گرداند.
         """
-
         matches = []
 
         for offer in obj.auction_offers.select_related(
@@ -105,6 +100,14 @@ class PassengerRequestSerializer(serializers.ModelSerializer):
             auction = offer.auction
             driver_intent = auction.driver_intent
             driver = driver_intent.driver
+
+            # استخراج مقصد راننده از DriverIntent
+            destination = None
+            if driver_intent.destination_point:
+                destination = {
+                    "latitude": driver_intent.destination_point.y,
+                    "longitude": driver_intent.destination_point.x,
+                }
 
             matches.append(
                 {
@@ -118,13 +121,13 @@ class PassengerRequestSerializer(serializers.ModelSerializer):
                         auction.discount_percent,
                     ),
                     "discount_percent": auction.discount_percent,
+                    "destination": destination,  # ← اضافه شد
                     "created_at": offer.created_at,
                     "updated_at": offer.updated_at,
                 }
             )
 
         return matches
-
 
 class AdminPassengerRequestSerializer(serializers.ModelSerializer):
     """

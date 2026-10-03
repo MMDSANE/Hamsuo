@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Navigate, Link } from 'react-router-dom';
+import { Navigate, Link, useNavigate } from 'react-router-dom';
 import { requestOtp, register, verifyOtp, getMe } from '../../services/auth/authApi';
 import { getErrorMessage } from '../../services/api/client';
 import { useAuthStore } from '../../services/auth/authStore';
@@ -22,6 +22,7 @@ const T = {
 
 export default function LoginPage() {
   const { access, role, setSession, setUser } = useAuthStore();
+  const navigate = useNavigate();
   const [step, setStep] = useState('phone'); // 'phone' | 'otp'
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
@@ -105,7 +106,14 @@ export default function LoginPage() {
     try {
       const data = await verifyOtp(phone, otp);
       setSession(data);
-      getMe().then(setUser).catch(() => {});
+
+      const user = await getMe();
+      setUser(user);
+
+      // 👇 این خط هم ریدایرکت می‌کند و هم صفحه را رفرش می‌کند 👇
+      const targetPath = homePath(user?.role || role);
+      window.location.href = targetPath;
+
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {

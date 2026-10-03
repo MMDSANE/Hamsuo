@@ -51,6 +51,17 @@ function FlyTo({ target }) {
   return null;
 }
 
+function FixMapSize() {
+  const map = useMap();
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      map.invalidateSize();
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [map]);
+  return null;
+}
+
 export default function FixedCenterMapPicker({
   initialCenter = TEHRAN,
   zoom = 14,
@@ -132,6 +143,8 @@ export default function FixedCenterMapPicker({
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
         />
+
+        <FixMapSize />
 
         {/* مارکر مبدأ (اگر وجود داشت) با رنگ آبی اصلی همسو */}
         {origin && (
