@@ -8,6 +8,7 @@ import MapTestPage from './pages/maptest/MapTestPage';
 import ProtectedRoute from './components/auth/ProtectedRoute';
 import { useAuthStore } from './services/auth/authStore';
 import TripGate from './components/trip/TripGate';
+import RealtimeBridge from './components/realtime/RealtimeBridge';
 
 
 function AdminPlaceholder() {
@@ -25,6 +26,7 @@ function AdminPlaceholder() {
 export default function App() {
   return (
     <BrowserRouter>
+      <RealtimeBridge />
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />

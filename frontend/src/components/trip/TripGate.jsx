@@ -1,18 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import useTripPolling from '../../hooks/useTripPolling';
+import { useRealtimeEvent } from '../../hooks/useRealtime';
 import TripScreen from './TripScreen';
 import TripEnded from './TripEnded';
 import { useAuthStore } from '../../services/auth/authStore';
 import { usePassengerStore } from '../../services/passenger/passengerStore';
 import { T, FONT, glass } from '../common/ui';
-import { isDriverRole } from '../../utils/roles';
-
-const CSS = `
-@keyframes tg-rot{to{transform:rotate(360deg)}}
-@keyframes tg-blink{50%{opacity:.35}}
-.tg-spin{width:28px;height:28px;border-radius:50%;border:3px solid ${T.border};border-top-color:${T.accent};animation:tg-rot .8s linear infinite}
-.tg-dot{width:8px;height:8px;border-radius:50%;background:${T.warning};animation:tg-blink 1.2s ease-in-out infinite;flex:none}
-`;
 
 export default function TripGate({ children }) {
   const role = useAuthStore((s) => s.role);
@@ -28,11 +21,11 @@ export default function TripGate({ children }) {
   useEffect(() => {
     if (!trip?.id) return;
     setEnded(null);
-    if (!isDriverRole(role)) usePassengerStore.getState().reset();
+    if (role === 'passenger') usePassengerStore.getState().reset();
   }, [trip?.id, role]);
 
-  // سفر از پاسخ Polling ناپدید شد (طرف مقابل پایان داده یا لغو کرده)
-  // تا قبل از Realtime: ongoing → پایان‌یافته، pending → لغوشده
+  // شبکه‌ی ایمنی: سفر از پاسخ Polling ناپدید شد (مثلاً لغو توسط طرف مقابل)
+  // ongoing → پایان‌یافته، pending → لغوشده
   useEffect(() => {
     if (trip || !ready || !prev.current) return;
     const last = prev.current;
@@ -40,31 +33,31 @@ export default function TripGate({ children }) {
     setEnded({ kind: last.status === 'ongoing' ? 'completed' : 'cancelled', trip: last });
   }, [trip, ready]);
 
-  // وقتی خود کاربر سفر را پایان یا لغو می‌کند، پاسخ سرور دقیق‌تر از حدس بالاست
+  // وقتی خود کاربر سفر را پایان یا لغو می‌کند، پاسخ سرور دقیق‌تر است
   const finish = (kind, t) => {
     prev.current = null;
     setTrip(null);
     setEnded({ kind, trip: t });
   };
 
+  // Eventهای Realtime: بدون انتظار برای Polling
+  const endFromEvent = (kind) => (payload) => {
+    const last = prev.current;
+    if (!last) return; // قبلاً توسط خود کاربر یا Polling مدیریت شده
+    if (payload?.trip_id && payload.trip_id !== last.id) return;
+    prev.current = null;
+    setTrip(null);
+    setEnded({ kind, trip: { ...last, final_fare: payload?.final_fare ?? last.final_fare } });
+  };
+  useRealtimeEvent('trip.completed', endFromEvent('completed'));
+  useRealtimeEvent('trip.cancelled', endFromEvent('cancelled'));
+
   if (!ready) {
     return (
       <div
         dir="rtl"
-        style={{
-          minHeight: '100vh',
-          display: 'grid',
-          placeContent: 'center',
-          justifyItems: 'center',
-          gap: 12,
-          background: T.bg,
-          color: T.textSecondary,
-          fontFamily: FONT,
-          fontSize: 14,
-        }}
+        style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: T.bg, color: T.textSecondary, fontFamily: FONT }}
       >
-        <style>{CSS}</style>
-        <div className="tg-spin" />
         در حال بارگذاری...
       </div>
     );
@@ -78,29 +71,8 @@ export default function TripGate({ children }) {
       {offline && (
         <div
           dir="rtl"
-          style={{
-            ...glass,
-            position: 'fixed',
-            top: 'calc(56px + env(safe-area-inset-top, 0px))',
-            left: 12,
-            right: 12,
-            maxWidth: 456,
-            margin: '0 auto',
-            zIndex: 200,
-            padding: '10px 14px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 10,
-            background: 'rgba(245,158,11,.14)',
-            border: `1px solid ${T.warning}66`,
-            color: '#FCD34D',
-            fontFamily: FONT,
-            fontSize: 13,
-            lineHeight: 1.7,
-          }}
+          style={{ ...glass, position: 'fixed', top: 8, left: 8, right: 8, zIndex: 200, padding: '8px 12px', color: T.warning, fontSize: 13, textAlign: 'center' }}
         >
-          <style>{CSS}</style>
-          <span className="tg-dot" />
           ارتباط با سرور برقرار نیست؛ در حال تلاش دوباره...
         </div>
       )}

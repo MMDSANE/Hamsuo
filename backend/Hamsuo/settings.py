@@ -29,6 +29,12 @@ ALLOWED_HOSTS = config(
     cast=lambda value: [host.strip() for host in value.split(",")]
 )
 
+# ALLOWED_HOSTS = [
+#     "localhost",
+#     "127.0.0.1",
+#     "192.168.1.105",
+# ]
+
 
 # =========================================================
 # Applications
@@ -181,6 +187,7 @@ SIMPLE_JWT = {
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:3000",
     "http://localhost:5173",
+    # "http://192.168.1.105:5173",
 ]
 
 

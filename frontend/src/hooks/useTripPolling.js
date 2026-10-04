@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getCurrentTrip } from '../services/trip/tripApi';
+import { useRealtimeEvent, useRealtimeStatus } from './useRealtime';
 
-// Polling سبک روی trip/current؛ در فاز Realtime با Eventهای WebSocket جایگزین می‌شود
-export default function useTripPolling(intervalMs = 4000) {
+const FAST = 4000; // WebSocket قطع است
+const SAFETY = 10000; // WebSocket وصل است؛ فقط شبکه‌ی ایمنی (مثلاً لغو سفر که هنوز Event ندارد)
+
+export default function useTripPolling() {
+  const wsStatus = useRealtimeStatus();
+  const intervalMs = wsStatus === 'open' ? SAFETY : FAST;
+
   const [trip, setTripState] = useState(null);
   const [ready, setReady] = useState(false);
   const [offline, setOffline] = useState(false);
@@ -23,7 +29,7 @@ export default function useTripPolling(intervalMs = 4000) {
     }
   }, []);
 
-  // تغییر دستی (مثلاً از پاسخ start/complete/cancel) پاسخ‌های Polling قدیمی را بی‌اثر می‌کند
+  // تغییر دستی پاسخ‌های Polling قدیمی را بی‌اثر می‌کند
   const setTrip = useCallback((t) => {
     epoch.current += 1;
     setTripState(t);
@@ -47,6 +53,14 @@ export default function useTripPolling(intervalMs = 4000) {
       window.removeEventListener('hamsuo:refresh-trip', onRefresh);
     };
   }, [poll, intervalMs]);
+
+  // Eventها فقط شناسه می‌دهند؛ طبق قرارداد بعدشان GET تکمیلی می‌زنیم
+  useRealtimeEvent(['auction.accepted', 'trip.started', 'trip.completed', 'trip.cancelled'], poll);
+
+  // بعد از هر اتصال یا اتصال مجدد، وضعیت فعلی را از سرور بگیر (Eventهای زمان قطعی گم شده‌اند)
+  useEffect(() => {
+    if (wsStatus === 'open') poll();
+  }, [wsStatus, poll]);
 
   return { trip, setTrip, ready, offline };
 }

@@ -112,6 +112,7 @@ class DriverIntentSerializer(serializers.ModelSerializer):
     # که راننده بعد از ثبت باید ببیند.
     discount_percent = serializers.SerializerMethodField()
     final_price = serializers.SerializerMethodField()
+    expires_at = serializers.SerializerMethodField()
 
     class Meta:
         model = DriverIntent
@@ -126,6 +127,7 @@ class DriverIntentSerializer(serializers.ModelSerializer):
             "locked_destination",
             "discount_percent",
             "final_price",
+            "expires_at",
             "created_at",
             "updated_at",
         ]
@@ -143,6 +145,10 @@ class DriverIntentSerializer(serializers.ModelSerializer):
             return None
 
         return calculate_fare(obj, auction.discount_percent)
+
+    def get_expires_at(self, obj):
+        auction = getattr(obj, "auction", None)
+        return auction.expires_at if auction else None
 
 
 class AdminDriverIntentSerializer(serializers.ModelSerializer):

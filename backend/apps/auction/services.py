@@ -52,6 +52,14 @@ from realtime.services import notify_driver
 #   get_daily_auction_quota()
 # ---------------------------------------------------------------------------
 
+def _point_payload(point):
+    if point is None:
+        return None
+
+    return {
+        "latitude": point.y,
+        "longitude": point.x,
+    }
 
 def _broadcast_new_offer(auction):
     """
@@ -87,6 +95,10 @@ def _broadcast_new_offer(auction):
                 "id": str(offer.id),
                 "auction_id": str(auction.id),
                 "driver_id": str(auction.driver_intent.driver_id),
+
+                "origin": _point_payload(auction.driver_intent.origin_point),
+                "destination": _point_payload(auction.driver_intent.destination_point),
+
                 "compatibility_score": float(offer.compatibility_score),
                 "status": offer.status,
                 "final_price": str(final_price),
