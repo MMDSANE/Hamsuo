@@ -254,9 +254,10 @@ function DriverCall({phone}) {
                     strokeLinecap="round"
                     strokeLinejoin="round"
                 >
-                    <path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.1.9l.4 1.7c.1.5.5.9 1 .9h.5c.6 0 1 .4 1 1v5c0 .6.4 1 1 1h1c.6 0 1-1 1-1v-1h8v1c0 .6.4 1 1 1z" />
-                    <circle cx="7" cy="17" r="2" />
-                    <circle cx="17" cy="17" r="2" />
+                    <path
+                        d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.1.9l.4 1.7c.1.5.5.9 1 .9h.5c.6 0 1 .4 1 1v5c0 .6.4 1 1 1h1c.6 0 1-1 1-1v-1h8v1c0 .6.4 1 1 1z"/>
+                    <circle cx="7" cy="17" r="2"/>
+                    <circle cx="17" cy="17" r="2"/>
                 </svg>
             </div>
 
@@ -308,7 +309,8 @@ function DriverCall({phone}) {
                     strokeLinecap="round"
                     strokeLinejoin="round"
                 >
-                    <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z" />
+                    <path
+                        d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/>
                 </svg>
 
                 تماس
@@ -359,8 +361,8 @@ function PassengerCall({p, index, total}) {
                     strokeLinecap="round"
                     strokeLinejoin="round"
                 >
-                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                    <circle cx="12" cy="7" r="4" />
+                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                    <circle cx="12" cy="7" r="4"/>
                 </svg>
             </div>
 
@@ -426,7 +428,8 @@ function PassengerCall({p, index, total}) {
                         strokeLinecap="round"
                         strokeLinejoin="round"
                     >
-                        <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z" />
+                        <path
+                            d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/>
                     </svg>
 
                     تماس
@@ -527,10 +530,10 @@ const divider = (
 );
 
 export default function TripScreen({
-    trip,
-    onChange,
-    onFinish
-}) {
+                                       trip,
+                                       onChange,
+                                       onFinish
+                                   }) {
     const role = useAuthStore((s) => s.role);
 
     const isDriver = isDriverRole(role);
@@ -754,7 +757,8 @@ export default function TripScreen({
             ctrl.signal
         )
             .then(setRoute)
-            .catch(() => {});
+            .catch(() => {
+            });
 
         return () =>
             ctrl.abort();
@@ -904,7 +908,7 @@ export default function TripScreen({
                 strokeLinecap="round"
                 strokeLinejoin="round"
             >
-                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
                 <circle
                     cx="12"
                     cy="10"
@@ -933,7 +937,7 @@ export default function TripScreen({
                         gap: 12
                     }}
                 >
-                    <span className="hm-live" />
+                    <span className="hm-live"/>
 
                     <div
                         style={{
@@ -1071,7 +1075,7 @@ export default function TripScreen({
                             <span
                                 style={{
                                     color:
-                                        T.textSecondary,
+                                    T.textSecondary,
                                     fontSize: 12
                                 }}
                             >
@@ -1091,25 +1095,25 @@ export default function TripScreen({
 
                         {discount >
                             0 && (
-                            <span
-                                style={{
-                                    background:
-                                        'rgba(245,158,11,.14)',
-                                    color:
+                                <span
+                                    style={{
+                                        background:
+                                            'rgba(245,158,11,.14)',
+                                        color:
                                         T.warning,
-                                    padding:
-                                        '4px 10px',
-                                    borderRadius:
-                                        999,
-                                    fontSize: 13,
-                                    fontWeight: 700
-                                }}
-                            >
+                                        padding:
+                                            '4px 10px',
+                                        borderRadius:
+                                            999,
+                                        fontSize: 13,
+                                        fontWeight: 700
+                                    }}
+                                >
                                 {num(
                                     discount
                                 )}٪ تخفیف
                             </span>
-                        )}
+                            )}
                     </div>
 
                     {divider}
@@ -1134,8 +1138,8 @@ export default function TripScreen({
                             }}
                         >
                             {STATUS_LABEL[
-                                trip.status
-                            ] ||
+                                    trip.status
+                                    ] ||
                                 trip.status}
                         </span>
                     </Row>
@@ -1227,8 +1231,8 @@ export default function TripScreen({
                                         strokeLinecap="round"
                                         strokeLinejoin="round"
                                     >
-                                        <path d="M12 19V5" />
-                                        <path d="M5 12l7-7 7 7" />
+                                        <path d="M12 19V5"/>
+                                        <path d="M5 12l7-7 7 7"/>
                                     </svg>
 
                                     مسیریابی
@@ -1253,7 +1257,7 @@ export default function TripScreen({
                                 >
                                     {busy ? (
                                         <>
-                                            <Spinner />
+                                            <Spinner/>
                                             در حال شروع...
                                         </>
                                     ) : (
@@ -1265,15 +1269,11 @@ export default function TripScreen({
                         {/* راننده در حال انجام سفر */}
                         {isDriver &&
                             ongoing &&
-                            (passengerDropoff ||
-                                tripDestPoint) && (
+                            tripDestPoint && (
                                 <button
                                     type="button"
                                     onClick={() =>
-                                        chooseNavigation(
-                                            passengerDropoff ||
-                                            tripDestPoint
-                                        )
+                                        chooseNavigation(tripDestPoint)
                                     }
                                     disabled={busy}
                                     style={{
@@ -1304,8 +1304,8 @@ export default function TripScreen({
                                         strokeLinecap="round"
                                         strokeLinejoin="round"
                                     >
-                                        <path d="M12 19V5" />
-                                        <path d="M5 12l7-7 7 7" />
+                                        <path d="M12 19V5"/>
+                                        <path d="M5 12l7-7 7 7"/>
                                     </svg>
 
                                     مسیریابی تا مقصد
@@ -1331,7 +1331,7 @@ export default function TripScreen({
                                 >
                                     {busy ? (
                                         <>
-                                            <Spinner />
+                                            <Spinner/>
                                             در حال پایان...
                                         </>
                                     ) : (
@@ -1343,15 +1343,11 @@ export default function TripScreen({
                         {/* مسافر در حال انجام سفر */}
                         {!isDriver &&
                             ongoing &&
-                            (passengerDropoff ||
-                                tripDestPoint) && (
+                            tripDestPoint && (
                                 <button
                                     type="button"
                                     onClick={() =>
-                                        chooseNavigation(
-                                            passengerDropoff ||
-                                            tripDestPoint
-                                        )
+                                        chooseNavigation(tripDestPoint)
                                     }
                                     disabled={busy}
                                     style={{
@@ -1382,8 +1378,8 @@ export default function TripScreen({
                                         strokeLinecap="round"
                                         strokeLinejoin="round"
                                     >
-                                        <path d="M12 19V5" />
-                                        <path d="M5 12l7-7 7 7" />
+                                        <path d="M12 19V5"/>
+                                        <path d="M5 12l7-7 7 7"/>
                                     </svg>
 
                                     مسیریابی تا مقصد
@@ -1459,7 +1455,7 @@ export default function TripScreen({
                             width: '100%',
                             maxWidth: 360,
                             background:
-                                T.surface,
+                            T.surface,
                             border:
                                 `1px solid ${T.border}`,
                             borderRadius: 20,
@@ -1488,7 +1484,7 @@ export default function TripScreen({
                                     background:
                                         'rgba(103,232,249,.12)',
                                     color:
-                                        T.accent,
+                                    T.accent,
                                     display: 'grid',
                                     placeItems:
                                         'center',
@@ -1505,9 +1501,9 @@ export default function TripScreen({
                                     strokeLinecap="round"
                                     strokeLinejoin="round"
                                 >
-                                    <path d="M12 19V5" />
-                                    <path d="M5 12l7-7 7 7" />
-                                    <path d="M5 19h14" />
+                                    <path d="M12 19V5"/>
+                                    <path d="M5 12l7-7 7 7"/>
+                                    <path d="M5 19h14"/>
                                 </svg>
                             </div>
 
@@ -1531,7 +1527,7 @@ export default function TripScreen({
                                     style={{
                                         fontSize: 13,
                                         color:
-                                            T.textSecondary,
+                                        T.textSecondary,
                                         lineHeight:
                                             1.6
                                     }}
@@ -1602,7 +1598,7 @@ export default function TripScreen({
                                             cy="12"
                                             r="9"
                                         />
-                                        <path d="M15 9l-2 5-5 2 2-5 5-2z" />
+                                        <path d="M15 9l-2 5-5 2 2-5 5-2z"/>
                                     </svg>
                                 </span>
 
@@ -1659,7 +1655,7 @@ export default function TripScreen({
                                         strokeLinecap="round"
                                         strokeLinejoin="round"
                                     >
-                                        <path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0z" />
+                                        <path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0z"/>
                                         <circle
                                             cx="12"
                                             cy="10"
