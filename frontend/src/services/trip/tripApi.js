@@ -13,6 +13,7 @@ export async function getCurrentTrip() {
 export const startTrip = () => api.post('/api/trip/start/', {}).then((r) => r.data);
 export const completeTrip = () => api.post('/api/trip/complete/', {}).then((r) => r.data);
 export const cancelTrip = () => api.post('/api/trip/cancel/', {}).then((r) => r.data);
+export const getNavigationUrl = (provider, destination) => api.post('/api/trip/navigation/', {provider, destination,}).then((r) => r.data);
 
 const FA = {
   'No active trip found.': 'سفر فعالی پیدا نشد.',
