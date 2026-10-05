@@ -25,11 +25,12 @@ from rest_framework.views import APIView
 from rest_framework.pagination import PageNumberPagination
 from apps.accounts.permissions import IsAdmin, IsDriverOrPassenger
 from .models import Trip
-from .serializers import TripSerializer, AdminTripSerializer
+from .serializers import TripSerializer, AdminTripSerializer, NavigationSerializer
 from .services import (
     complete_trip,
     start_trip,
     cancel_trip,
+    build_navigation_url,
     get_admin_trip_report,
 )
 
@@ -301,6 +302,38 @@ class CancelTripView(APIView):
 
         return Response(
             TripSerializer(trip).data,
+            status=status.HTTP_200_OK,
+        )
+
+# ============================================================
+# Navigation GoogleMap / Neshan
+# ============================================================
+
+class NavigationView(APIView):
+    """
+    ساخت لینک مسیریابی برای سرویس‌های خارجی.
+
+    POST /api/trip/navigation/
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = NavigationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        data = serializer.validated_data
+
+        url = build_navigation_url(
+            provider=data["provider"],
+            destination=data["destination"],
+        )
+
+        return Response(
+            {
+                "provider": data["provider"],
+                "url": url,
+            },
             status=status.HTTP_200_OK,
         )
 

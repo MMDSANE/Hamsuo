@@ -6,6 +6,7 @@ from .views import (
     CurrentTripView,
     StartTripView,
     CancelTripView,
+    NavigationView,
 )
 
 urlpatterns = [
@@ -35,5 +36,10 @@ urlpatterns = [
         "admin/list/",
         AdminTripReportView.as_view(),
         name="admin-trip-list",
+    ),
+
+    path("navigation/",
+         NavigationView.as_view(),
+         name="navigation"
     ),
 ]

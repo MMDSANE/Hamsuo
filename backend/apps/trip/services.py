@@ -30,6 +30,7 @@ Flow اصلی HAMSUO:
 from django.db import transaction
 from django.utils import timezone
 from django.db.models import Q
+from urllib.parse import urlencode
 from apps.auction.models import AuctionOffer
 from apps.intent.services import complete_intent
 from apps.settlement.services import create_settlement_for_trip
@@ -370,6 +371,47 @@ def cancel_trip(trip, user):
 
     return trip
 
+# ============================================================
+# Navigation
+# ============================================================
+
+def build_navigation_url(provider, destination):
+    """
+    ساخت Deep Link برای باز کردن مسیریابی خارجی.
+
+    provider:
+        google
+        neshan
+
+    destination:
+        {
+            "latitude": ...,
+            "longitude": ...
+        }
+    """
+
+    provider = provider.lower().strip()
+
+    latitude = destination["latitude"]
+    longitude = destination["longitude"]
+
+    if provider == "google":
+        params = urlencode({
+            "api": "1",
+            "destination": f"{latitude},{longitude}",
+        })
+
+        return f"https://www.google.com/maps/dir/?{params}"
+
+    if provider == "neshan":
+        return (
+            "neshan://"
+            f"?destination={latitude},{longitude}"
+        )
+
+    raise ValueError(
+        "Unsupported navigation provider."
+    )
 
 # ============================================================
 # Admin Trip Report

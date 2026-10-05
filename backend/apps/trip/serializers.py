@@ -524,3 +524,48 @@ class AdminTripSerializer(serializers.ModelSerializer):
             offer.status == "rejected"
             for offer in obj.auction.offers.all()
         )
+
+
+class NavigationSerializer(serializers.Serializer):
+    provider = serializers.ChoiceField(
+        choices=["google", "neshan"]
+    )
+
+    destination = serializers.DictField()
+
+    def validate_destination(self, value):
+        if not isinstance(value, dict):
+            raise serializers.ValidationError(
+                "Destination must be an object."
+            )
+
+        latitude = value.get("latitude")
+        longitude = value.get("longitude")
+
+        if latitude is None or longitude is None:
+            raise serializers.ValidationError(
+                "Latitude and longitude are required."
+            )
+
+        try:
+            latitude = float(latitude)
+            longitude = float(longitude)
+        except (TypeError, ValueError):
+            raise serializers.ValidationError(
+                "Latitude and longitude must be numbers."
+            )
+
+        if not -90 <= latitude <= 90:
+            raise serializers.ValidationError(
+                "Latitude must be between -90 and 90."
+            )
+
+        if not -180 <= longitude <= 180:
+            raise serializers.ValidationError(
+                "Longitude must be between -180 and 180."
+            )
+
+        return {
+            "latitude": latitude,
+            "longitude": longitude,
+        }
