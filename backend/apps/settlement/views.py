@@ -13,7 +13,9 @@ from types import SimpleNamespace
 from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
-
+from urllib.parse import urlencode
+from django.conf import settings
+from django.http import HttpResponseRedirect
 from django.contrib.gis.geos import Point
 from rest_framework import generics, status
 from rest_framework.permissions import IsAuthenticated
@@ -198,140 +200,64 @@ class CreateZarinPalPaymentView(APIView):
             )
 
 
+def _front_redirect(success, message, ref_id=None):
+    base = getattr(settings, "FRONTEND_URL", "http://localhost:5173").rstrip("/")
+    params = {"status": "success" if success else "failed", "message": message}
+    if ref_id:
+        params["ref_id"] = ref_id
+    return HttpResponseRedirect(f"{base}/payment/result?{urlencode(params)}")
+
+
 class ZarinPalCallbackView(APIView):
     permission_classes = []
 
     def get(self, request):
         authority = request.query_params.get("Authority")
-        status = request.query_params.get("Status")
+        gateway_status = request.query_params.get("Status")
 
         if not authority:
-            return Response(
-                {
-                    "detail": (
-                        "Authority از زرین‌پال دریافت نشد."
-                    )
-                },
-                status=400,
-            )
+            return _front_redirect(False, "Authority از زرین‌پال دریافت نشد.")
 
         payment = (
-            Payment.objects
-            .select_related("trip")
-            .filter(authority=authority)
-            .first()
+            Payment.objects.select_related("trip")
+            .filter(authority=authority).first()
         )
-
         if payment is None:
-            return Response(
-                {
-                    "detail": (
-                        "تراکنش مرتبط با این Authority یافت نشد."
-                    )
-                },
-                status=404,
-            )
+            return _front_redirect(False, "تراکنش مرتبط با این Authority یافت نشد.")
 
         if payment.status == Payment.Status.PAID:
-            return Response(
-                {
-                    "success": True,
-                    "message": "این تراکنش قبلاً تایید شده است.",
-                    "ref_id": payment.ref_id,
-                }
-            )
+            return _front_redirect(True, "این تراکنش قبلاً تایید شده است.", payment.ref_id)
 
-        if status != "OK":
+        if gateway_status != "OK":
             payment.status = Payment.Status.FAILED
-            payment.save(
-                update_fields=["status"]
-            )
+            payment.save(update_fields=["status"])
+            return _front_redirect(False, "پرداخت توسط کاربر لغو شد.")
 
-            return Response(
-                {
-                    "success": False,
-                    "message": "پرداخت توسط کاربر لغو شد.",
-                }
-            )
-
-        amount_rial = int(
-            payment.amount * TOMAN_TO_RIAL
-        )
-
-        result = ZarinPalService.verify_payment(
-            amount=amount_rial,
-            authority=authority,
-        )
+        amount_rial = int(payment.amount * TOMAN_TO_RIAL)
+        result = ZarinPalService.verify_payment(amount=amount_rial, authority=authority)
 
         if not result["success"]:
             payment.status = Payment.Status.FAILED
-            payment.save(
-                update_fields=["status"]
-            )
-
-            return Response(
-                {
-                    "success": False,
-                    "message": result.get(
-                        "message",
-                        "تایید پرداخت ناموفق بود.",
-                    ),
-                },
-                status=400,
-            )
+            payment.save(update_fields=["status"])
+            return _front_redirect(False, result.get("message", "تایید پرداخت ناموفق بود."))
 
         with transaction.atomic():
-            locked_payment = (
-                Payment.objects
-                .select_for_update()
-                .select_related("trip")
-                .get(pk=payment.pk)
+            locked = (
+                Payment.objects.select_for_update()
+                .select_related("trip").get(pk=payment.pk)
             )
+            if locked.status == Payment.Status.PAID:
+                return _front_redirect(True, "این تراکنش قبلاً تایید شده است.", locked.ref_id)
 
-            if locked_payment.status == Payment.Status.PAID:
-                return Response(
-                    {
-                        "success": True,
-                        "message": (
-                            "این تراکنش قبلاً تایید شده است."
-                        ),
-                        "ref_id": locked_payment.ref_id,
-                    }
-                )
+            locked.status = Payment.Status.PAID
+            locked.ref_id = result.get("ref_id")
+            locked.paid_at = timezone.now()
+            locked.save(update_fields=["status", "ref_id", "paid_at"])
 
-            locked_payment.status = Payment.Status.PAID
-            locked_payment.ref_id = result.get("ref_id")
-            locked_payment.paid_at = timezone.now()
-
-            locked_payment.save(
-                update_fields=[
-                    "status",
-                    "ref_id",
-                    "paid_at",
-                ]
-            )
-
-            settlement = getattr(
-                locked_payment.trip,
-                "settlement",
-                None,
-            )
-
+            settlement = getattr(locked.trip, "settlement", None)
             if settlement is not None:
-                settlement.payment = locked_payment
+                settlement.payment = locked
                 settlement.status = Settlement.Status.SETTLED
-                settlement.save(
-                    update_fields=[
-                        "payment",
-                        "status",
-                        "updated_at",
-                    ]
-                )
+                settlement.save(update_fields=["payment", "status", "updated_at"])
 
-        return Response(
-            {
-                "success": True,
-                "message": "پرداخت با موفقیت تایید شد.",
-                "ref_id": result.get("ref_id"),
-            }
-        )
+        return _front_redirect(True, "پرداخت با موفقیت تایید شد.", result.get("ref_id"))

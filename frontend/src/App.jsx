@@ -9,6 +9,7 @@ import ProtectedRoute from './components/auth/ProtectedRoute';
 import { useAuthStore } from './services/auth/authStore';
 import TripGate from './components/trip/TripGate';
 import RealtimeBridge from './components/realtime/RealtimeBridge';
+import PaymentResultPage from './pages/payment/PaymentResultPage';
 
 
 function AdminPlaceholder() {
@@ -32,6 +33,7 @@ export default function App() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/admin/login" element={<AdminLoginPage />} />
         <Route path="/map-test" element={<MapTestPage />} />
+        <Route path="/payment/result" element={<PaymentResultPage />} />
 
         <Route element={<ProtectedRoute roles={['passenger']} />}>
           <Route path="/passenger" element={<TripGate><PassengerHome /></TripGate>} />

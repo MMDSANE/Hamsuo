@@ -30,9 +30,13 @@ def create_zarinpal_payment(*, trip, passenger, callback_url) -> dict:
             "این مسافر عضو این Trip نیست."
         )
 
+    if Payment.objects.filter(trip=trip, status=Payment.Status.PAID).exists():
+        raise BusinessLogicError("این Trip قبلاً پرداخت شده است.")
+
     if trip.status not in (
         Trip.Status.PENDING,
         Trip.Status.ONGOING,
+        Trip.Status.COMPLETED,
     ):
         raise BusinessLogicError(
             "برای این Trip امکان پرداخت وجود ندارد."

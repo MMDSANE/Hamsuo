@@ -381,3 +381,6 @@ else:
     ZARINPAL_START_PAY_URL = (
         "https://payment.zarinpal.com/pg/StartPay/"
     )
+
+# این برا وقتیه که از زرین‌پال میخایم فال بک بخوریم به سایت بعدا توی انو باید با دامین باشه یا ای‌پی اصلی
+FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:5173")
