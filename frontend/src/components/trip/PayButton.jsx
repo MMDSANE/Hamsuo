@@ -12,6 +12,7 @@ export default function PayButton({ tripId }) {
     setError('');
     try {
       const { payment_url } = await startPayment(tripId);
+      try { sessionStorage.setItem('hamsuo:payTrip', tripId); } catch { /* ignore */ }
       window.location.assign(payment_url); // انتقال به درگاه زرین‌پال
     } catch (e) {
       setError(getErrorMessage(e));

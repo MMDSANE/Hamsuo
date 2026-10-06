@@ -200,13 +200,15 @@ class CreateZarinPalPaymentView(APIView):
             )
 
 
-def _front_redirect(success, message, ref_id=None):
+def _front_redirect(success, message, ref_id=None, payment=None):
     base = getattr(settings, "FRONTEND_URL", "http://localhost:5173").rstrip("/")
     params = {"status": "success" if success else "failed", "message": message}
     if ref_id:
         params["ref_id"] = ref_id
+    if payment is not None:
+        params["amount"] = int(payment.amount)
+        params["trip_id"] = str(payment.trip_id)
     return HttpResponseRedirect(f"{base}/payment/result?{urlencode(params)}")
-
 
 class ZarinPalCallbackView(APIView):
     permission_classes = []
