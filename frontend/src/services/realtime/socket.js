@@ -9,7 +9,7 @@ function wsUrl(token) {
 }
 
 // function wsUrl(token) {
-//   const base = 'ws://192.168.1.105:8000';
+//   const base = 'ws://192.168.1.101:8000';
 //   return `${base}/ws/realtime/?token=${encodeURIComponent(token)}`;
 // }
 

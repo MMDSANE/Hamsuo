@@ -32,7 +32,7 @@ ALLOWED_HOSTS = config(
 # ALLOWED_HOSTS = [
 #     "localhost",
 #     "127.0.0.1",
-#     "192.168.1.105",
+#     "192.168.1.101",
 # ]
 
 
@@ -78,6 +78,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
 
     # CORS
     "corsheaders.middleware.CorsMiddleware",
@@ -187,7 +188,7 @@ SIMPLE_JWT = {
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:3000",
     "http://localhost:5173",
-    # "http://192.168.1.105:5173",
+    # "http://192.168.1.101:5173",
 ]
 
 
@@ -314,7 +315,7 @@ USE_TZ = True
 # Static Files
 # =========================================================
 
-STATIC_URL = "static/"
+STATIC_URL = "/static/"
 
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
