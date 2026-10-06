@@ -472,7 +472,7 @@ def get_admin_trip_report(
             "trip_passengers__passenger",
             "trip_passengers__auction_offer",
             "auction__offers__passenger",
-            "auction__matched_passenger_requests__passenger",
+            "auction__offers__passenger_request__passenger",
         )
         .distinct()
     )

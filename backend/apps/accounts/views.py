@@ -40,6 +40,7 @@ from .serializers import (
     AdminUserDetailSerializer,
     AdminUserDetailRequestSerializer,
     DriverApplicationListRequestSerializer,
+    DriverApplicationAdminSerializer,
 )
 from .models import User, DriverApplication
 
@@ -376,7 +377,7 @@ class DriverApplicationListView(APIView):
             start:end
         ]
 
-        serializer = DriverApplicationSerializer(
+        serializer = DriverApplicationAdminSerializer(
             paginated_applications,
             many=True,
         )
@@ -450,7 +451,7 @@ class DriverApplicationReviewView(APIView):
             )
 
         return Response(
-            DriverApplicationSerializer(application).data,
+            DriverApplicationAdminSerializer(application).data,
             status=status.HTTP_200_OK,
         )
 

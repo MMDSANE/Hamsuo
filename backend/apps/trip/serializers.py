@@ -363,11 +363,7 @@ class AdminTripSerializer(serializers.ModelSerializer):
         read_only=True,
     )
 
-    passenger_requests = AdminPassengerRequestSerializer(
-        source="auction.matched_passenger_requests",
-        many=True,
-        read_only=True,
-    )
+    passenger_requests = serializers.SerializerMethodField()
 
     # --------------------------------------------------------
     # Summary fields
@@ -524,6 +520,33 @@ class AdminTripSerializer(serializers.ModelSerializer):
             offer.status == "rejected"
             for offer in obj.auction.offers.all()
         )
+
+    def get_passenger_requests(self, obj):
+        if not obj.auction_id:
+            return []
+
+        result = []
+        for offer in obj.auction.offers.all():
+            req = offer.passenger_request
+            if req is None:
+                continue
+
+            result.append({
+                "id": str(req.id),
+                "passenger_id": str(req.passenger_id),
+                "passenger_phone": req.passenger.phone_number,
+                "status": req.status,
+                "offer_id": str(offer.id),
+                "offer_status": offer.status,
+                "compatibility_score": (
+                    float(offer.compatibility_score)
+                    if offer.compatibility_score is not None
+                    else None
+                ),
+                "created_at": req.created_at.isoformat(),
+            })
+
+        return result
 
 
 class NavigationSerializer(serializers.Serializer):

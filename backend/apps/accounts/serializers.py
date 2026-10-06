@@ -429,3 +429,16 @@ class AdminUserDetailRequestSerializer(serializers.Serializer):
     """
 
     user_id = serializers.UUIDField()
+
+
+class DriverApplicationAdminSerializer(DriverApplicationSerializer):
+    user_id = serializers.UUIDField(source="user.id", read_only=True)
+    phone_number = serializers.CharField(source="user.phone_number", read_only=True)
+    full_name = serializers.SerializerMethodField()
+
+    class Meta(DriverApplicationSerializer.Meta):
+        fields = DriverApplicationSerializer.Meta.fields + ["user_id", "phone_number", "full_name"]
+        read_only_fields = fields
+
+    def get_full_name(self, obj):
+        return obj.user.full_name
