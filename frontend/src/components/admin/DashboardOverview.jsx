@@ -273,7 +273,7 @@ export default function DashboardOverview({ onNavigate }) {
             <ChevronLeft size={16} style={{ color: T.textSecondary }} />
           </div>
 
-          <div className="quick-action-card" onClick={() => onNavigate?.('drivers')}>
+          <div className="quick-action-card" onClick={() => onNavigate?.('applications')}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <div style={{ padding: 8, background: '#10b98115', color: '#10b981', borderRadius: 8 }}>
                 <Car size={18} />
@@ -283,12 +283,12 @@ export default function DashboardOverview({ onNavigate }) {
             <ChevronLeft size={16} style={{ color: T.textSecondary }} />
           </div>
 
-          <div className="quick-action-card" onClick={() => onNavigate?.('auctions')}>
+          <div className="quick-action-card" onClick={() => onNavigate?.('policy')}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <div style={{ padding: 8, background: '#f59e0b15', color: '#f59e0b', borderRadius: 8 }}>
                 <Zap size={18} />
               </div>
-              <span style={{ fontSize: 13, fontWeight: 700 }}>سیستم حراجی</span>
+              <span style={{ fontSize: 13, fontWeight: 700 }}>سیستم تعریف قوانین</span>
             </div>
             <ChevronLeft size={16} style={{ color: T.textSecondary }} />
           </div>
