@@ -1,28 +1,20 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  User,
-  Clock,
-  MapPin,
-  Tag,
-  DollarSign,
-  TrendingUp,
-  FileCode,
-  ChevronDown,
-  ChevronUp,
-  Layers,
-  Award,
-  ExternalLink,
-  Zap,
-  Phone,
-  Calendar,
-  CheckCircle2,
-  XCircle,
-  Hash
+  User, Clock, MapPin, Tag, DollarSign, TrendingUp, FileCode,
+  ChevronDown, ChevronUp, Layers, Award, ExternalLink, Zap, Phone,
+  Calendar, Hash,
+  ArrowUp, ArrowDown, ChevronsUpDown, Download,
 } from 'lucide-react';
-import useAdminList from '../../hooks/useAdminList';
-import { listTrips } from '../../services/admin/adminApi';
+import { listTrips, exportTrips } from '../../services/admin/adminApi';
+import { getErrorMessage } from '../../services/api/client';
+import TripFilters, {
+  EMPTY_FILTERS,
+  buildFilterBody,
+  countActiveFilters,
+} from './TripFilters';
 import { T, FONT } from '../common/ui';
 import { Notice, Pager, StatusBadge, TRIP_STATUS, fmtDate, tbl } from './AdminUI';
+import useAdminList from '../../hooks/useAdminList';
 
 const PAGE_SIZE = 20;
 
@@ -528,39 +520,191 @@ function TripRow({ t, open, onToggle }) {
   );
 }
 
+const DEFAULT_ORDERING = '-created_at';
+
+const COLS = [
+  { label: 'شناسه' },
+  { label: 'وضعیت', sort: 'status' },
+  { label: 'راننده', sort: 'driver_phone' },
+  { label: 'مسافران', sort: 'passenger_count' },
+  { label: 'تخفیف', sort: 'discount_percent' },
+  { label: 'کرایه نهایی', sort: 'final_fare' },
+  { label: 'تاریخ ثبت', sort: 'created_at' },
+  { label: 'عملیات' },
+];
+
+function useDebouncedValue(value, ms) {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    const id = setTimeout(() => setV(value), ms);
+    return () => clearTimeout(id);
+  }, [value, ms]);
+  return v;
+}
+
+function downloadBlob(blob) {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  const name = `hamsuo-trips-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(
+    d.getHours()
+  )}${p(d.getMinutes())}.csv`;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export default function TripsPanel() {
-  const [page, setPage] = useState(1);
+  const [draft, setDraft] = useState(EMPTY_FILTERS);
+  const filters = useDebouncedValue(draft, 450); // فیلتر اعمال‌شده (بعد از مکث تایپ)
+  const [ordering, setOrdering] = useState(DEFAULT_ORDERING);
   const [openId, setOpenId] = useState(null);
-  const { data, loading, error, reload } = useAdminList(listTrips, { page, page_size: PAGE_SIZE });
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
+
+  // بدنه‌ی فیلتر؛ هم برای لیست هم برای CSV (دقیقاً یکی)
+  const body = { ...buildFilterBody(filters), ordering };
+  const bodyKey = JSON.stringify(body);
+
+  // صفحه با تغییر فیلتر/مرتب‌سازی خودکار به ۱ برمی‌گردد (بدون درخواست اضافه)
+  const [pg, setPg] = useState({ key: '', page: 1 });
+  const page = pg.key === bodyKey ? pg.page : 1;
+  const setPage = (p) => setPg({ key: bodyKey, page: p });
+
+  const { data, loading, error, reload } = useAdminList(listTrips, {
+    ...body,
+    page,
+    page_size: PAGE_SIZE,
+  });
   const rows = data?.results || [];
+  const activeCount = countActiveFilters(draft);
+
+  const toggleSort = (key) =>
+    setOrdering((cur) => {
+      if (cur === `-${key}`) return key; // نزولی → صعودی
+      if (cur === key) return DEFAULT_ORDERING; // صعودی → پیش‌فرض
+      return `-${key}`; // اول: نزولی
+    });
+
+  const handleExport = async () => {
+    setExporting(true);
+    setExportError('');
+    try {
+      downloadBlob(await exportTrips(body));
+    } catch (e) {
+      setExportError(getErrorMessage(e));
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <>
       <style>{CSS}</style>
       <div style={{ display: 'grid', gap: 16 }}>
+        <TripFilters
+          value={draft}
+          onChange={setDraft}
+          onReset={() => setDraft(EMPTY_FILTERS)}
+          activeCount={activeCount}
+        />
+
+        {/* نوار نتیجه + خروجی */}
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 10,
+          }}
+        >
+          <span style={{ fontSize: 12.5, color: T.textSecondary }}>
+            {data ? `${Number(data.count).toLocaleString('fa-IR')} سفر یافت شد` : '…'}
+          </span>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {exportError && (
+              <span style={{ fontSize: 12, color: '#ef4444' }}>{exportError}</span>
+            )}
+            <button
+              type="button"
+              onClick={handleExport}
+              disabled={exporting || !data || data.count === 0}
+              className="action-btn-ui"
+              style={{
+                background: T.accent,
+                color: '#fff',
+                border: 'none',
+                borderRadius: 10,
+                padding: '9px 16px',
+                fontSize: 13,
+                fontWeight: 700,
+                fontFamily: FONT,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 7,
+                opacity: exporting || !data || data.count === 0 ? 0.55 : 1,
+                cursor: exporting ? 'wait' : 'pointer',
+              }}
+            >
+              <Download size={15} />
+              <span>{exporting ? 'در حال آماده‌سازی…' : 'خروجی CSV'}</span>
+            </button>
+          </div>
+        </div>
+
         <Notice
           loading={loading && !data}
           error={error}
           empty={!loading && !error && rows.length === 0}
-          emptyText="سفری ثبت نشده است."
+          emptyText={activeCount ? 'سفری با این فیلترها پیدا نشد.' : 'سفری ثبت نشده است.'}
           onRetry={reload}
         />
 
         {rows.length > 0 && (
-          <div style={{
-            background: T.surface,
-            border: `1px solid ${T.border}`,
-            borderRadius: 16,
-            overflow: 'hidden',
-            boxShadow: '0 4px 20px rgba(0,0,0,0.02)'
-          }}>
+          <div
+            style={{
+              background: T.surface,
+              border: `1px solid ${T.border}`,
+              borderRadius: 16,
+              overflow: 'hidden',
+              boxShadow: '0 4px 20px rgba(0,0,0,0.02)',
+              opacity: loading ? 0.6 : 1,
+              transition: 'opacity .15s ease',
+            }}
+          >
             <div style={{ overflowX: 'auto' }}>
               <table className="modern-table">
                 <thead>
                   <tr>
-                    {['شناسه', 'وضعیت', 'راننده', 'مسافران', 'تخفیف', 'کرایه نهایی', 'تاریخ ثبت', 'عملیات'].map((h, i) => (
-                      <th key={i}>{h}</th>
-                    ))}
+                    {COLS.map((c) => {
+                      if (!c.sort) return <th key={c.label}>{c.label}</th>;
+                      const active = ordering.replace('-', '') === c.sort;
+                      const desc = ordering.startsWith('-');
+                      const Icon = !active ? ChevronsUpDown : desc ? ArrowDown : ArrowUp;
+                      return (
+                        <th
+                          key={c.label}
+                          onClick={() => toggleSort(c.sort)}
+                          aria-sort={!active ? 'none' : desc ? 'descending' : 'ascending'}
+                          style={{
+                            cursor: 'pointer',
+                            userSelect: 'none',
+                            color: active ? T.accent : undefined,
+                          }}
+                        >
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                            {c.label}
+                            <Icon size={13} style={{ opacity: active ? 1 : 0.4 }} />
+                          </span>
+                        </th>
+                      );
+                    })}
                   </tr>
                 </thead>
                 <tbody>

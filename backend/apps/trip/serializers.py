@@ -592,3 +592,94 @@ class NavigationSerializer(serializers.Serializer):
             "latitude": latitude,
             "longitude": longitude,
         }
+
+
+# ============================================================
+# Admin Trip Filters (مشترک بین list و export)
+# ============================================================
+
+ADMIN_TRIP_ORDERING_FIELDS = [
+    "created_at",
+    "updated_at",
+    "started_at",
+    "ended_at",
+    "status",
+    "final_fare",
+    "discount_percent",
+    "passenger_count",
+    "driver_phone",
+]
+
+ADMIN_TRIP_ORDERING_CHOICES = (
+    ADMIN_TRIP_ORDERING_FIELDS
+    + [f"-{f}" for f in ADMIN_TRIP_ORDERING_FIELDS]
+)
+
+
+class AdminTripFilterSerializer(serializers.Serializer):
+    """
+    اعتبارسنجی بدنه‌ی درخواست list و export.
+    هر دو endpoint دقیقاً همین فیلترها را می‌گیرند.
+    """
+
+    # pagination (در export نادیده گرفته می‌شود)
+    page = serializers.IntegerField(required=False, min_value=1, default=1)
+    page_size = serializers.IntegerField(
+        required=False, min_value=1, max_value=100, default=20
+    )
+
+    # جستجو
+    search = serializers.CharField(
+        required=False, allow_blank=True, max_length=100
+    )
+
+    # فیلترها
+    status = serializers.ListField(
+        child=serializers.ChoiceField(choices=Trip.Status.choices),
+        required=False,
+    )
+    auction_status = serializers.CharField(
+        required=False, allow_blank=True, max_length=30
+    )
+    driver_id = serializers.UUIDField(required=False)
+    passenger_id = serializers.UUIDField(required=False)
+
+    created_from = serializers.DateField(required=False)
+    created_to = serializers.DateField(required=False)
+    started_from = serializers.DateField(required=False)
+    started_to = serializers.DateField(required=False)
+
+    min_fare = serializers.DecimalField(
+        max_digits=12, decimal_places=2, required=False, min_value=0
+    )
+    max_fare = serializers.DecimalField(
+        max_digits=12, decimal_places=2, required=False, min_value=0
+    )
+    min_discount = serializers.DecimalField(
+        max_digits=5, decimal_places=2, required=False, min_value=0
+    )
+    max_discount = serializers.DecimalField(
+        max_digits=5, decimal_places=2, required=False, min_value=0
+    )
+
+    has_passengers = serializers.BooleanField(required=False, allow_null=True)
+
+    ordering = serializers.ChoiceField(
+        choices=ADMIN_TRIP_ORDERING_CHOICES,
+        required=False,
+        default="-created_at",
+    )
+
+    def validate(self, attrs):
+        pairs = [
+            ("created_from", "created_to"),
+            ("started_from", "started_to"),
+            ("min_fare", "max_fare"),
+            ("min_discount", "max_discount"),
+        ]
+        for lo, hi in pairs:
+            if lo in attrs and hi in attrs and attrs[lo] > attrs[hi]:
+                raise serializers.ValidationError(
+                    {hi: f"{hi} نباید کوچکتر از {lo} باشد."}
+                )
+        return attrs

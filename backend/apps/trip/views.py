@@ -25,15 +25,21 @@ from rest_framework.views import APIView
 from rest_framework.pagination import PageNumberPagination
 from apps.accounts.permissions import IsAdmin, IsDriverOrPassenger
 from .models import Trip
-from .serializers import TripSerializer, AdminTripSerializer, NavigationSerializer
+from .serializers import (
+    TripSerializer,
+    AdminTripSerializer,
+    AdminTripFilterSerializer,
+    NavigationSerializer,
+)
 from .services import (
     complete_trip,
     start_trip,
     cancel_trip,
     build_navigation_url,
     get_admin_trip_report,
+    get_admin_trip_export_queryset,
 )
-
+from .exports import MAX_EXPORT_ROWS, build_trips_csv_response
 
 class CurrentTripView(APIView):
     """
@@ -346,137 +352,80 @@ class AdminTripReportView(APIView):
     """
     POST /api/trip/admin/list/
 
-    گزارش کامل Tripها برای Admin.
-
-    Pagination و تمام Filterها از request body
-    دریافت می‌شوند.
+    بدنه: page, page_size, search, status[], auction_status, driver_id,
+    passenger_id, created_from/to, started_from/to, min/max_fare,
+    min/max_discount, has_passengers, ordering
     """
 
-    permission_classes = [
-        IsAuthenticated,
-        IsAdmin,
-    ]
+    permission_classes = [IsAuthenticated, IsAdmin]
 
     def post(self, request):
-        """
-        گزارش Tripها را بر اساس فیلترهای ارسال‌شده
-        برمی‌گرداند.
-        """
+        params = AdminTripFilterSerializer(data=request.data)
+        params.is_valid(raise_exception=True)
 
-        # ----------------------------------------------------
-        # Pagination
-        # ----------------------------------------------------
+        filters = dict(params.validated_data)
+        page = filters.pop("page")
+        page_size = filters.pop("page_size")
 
-        page = request.data.get("page", 1)
-        page_size = request.data.get("page_size", 20)
+        queryset = get_admin_trip_report(**filters)
 
-        try:
-            page = int(page)
-            page_size = int(page_size)
-        except (TypeError, ValueError):
-            return Response(
-                {
-                    "detail": "page and page_size must be integers."
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        paginator = Paginator(queryset, page_size)
+        page_object = paginator.get_page(page)  # صفحهٔ خارج از محدوده → آخرین صفحه
 
-        if page < 1:
-            return Response(
-                {
-                    "detail": "page must be greater than or equal to 1."
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        if page_size < 1 or page_size > 100:
-            return Response(
-                {
-                    "detail": "page_size must be between 1 and 100."
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        # ----------------------------------------------------
-        # Filters
-        # ----------------------------------------------------
-
-        search = request.data.get("search")
-        status_filter = request.data.get("status")
-        driver_id = request.data.get("driver_id")
-        passenger_id = request.data.get("passenger_id")
-
-        created_from = request.data.get("created_from")
-        created_to = request.data.get("created_to")
-
-        started_from = request.data.get("started_from")
-        started_to = request.data.get("started_to")
-
-        ordering = request.data.get(
-            "ordering",
-            "-created_at",
-        )
-
-        # ----------------------------------------------------
-        # Query
-        # ----------------------------------------------------
-
-        queryset = get_admin_trip_report(
-            search=search,
-            status=status_filter,
-            driver_id=driver_id,
-            passenger_id=passenger_id,
-            created_from=created_from,
-            created_to=created_to,
-            started_from=started_from,
-            started_to=started_to,
-            ordering=ordering,
-        )
-
-        # ----------------------------------------------------
-        # Pagination
-        # ----------------------------------------------------
-
-        paginator = Paginator(
-            queryset,
-            page_size,
-        )
-
-        total_items = paginator.count
-        total_pages = paginator.num_pages
-
-        if page > total_pages and total_pages > 0:
-            return Response(
-                {
-                    "detail": "Requested page does not exist."
-                },
-                status=status.HTTP_404_NOT_FOUND,
-            )
-
-        page_object = paginator.get_page(page)
-
-        # ----------------------------------------------------
-        # Serialization
-        # ----------------------------------------------------
-
-        serializer = AdminTripSerializer(
-            page_object.object_list,
-            many=True,
-        )
-
-        # ----------------------------------------------------
-        # Response
-        # ----------------------------------------------------
+        data = AdminTripSerializer(
+            page_object.object_list, many=True
+        ).data
 
         return Response(
             {
-                "count": total_items,
-                "page": page,
+                "count": paginator.count,
+                "page": page_object.number,
                 "page_size": page_size,
-                "total_pages": total_pages,
+                "total_pages": paginator.num_pages,
                 "has_next": page_object.has_next(),
                 "has_previous": page_object.has_previous(),
-                "results": serializer.data,
+                "results": data,
             },
             status=status.HTTP_200_OK,
         )
+
+
+class AdminTripExportView(APIView):
+    """
+    POST /api/trip/admin/export/
+
+    همان بدنه‌ی list (page و page_size نادیده گرفته می‌شوند)،
+    پس CSV دقیقاً همان فیلتر و مرتب‌سازی جدول را دارد.
+    """
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def post(self, request):
+        params = AdminTripFilterSerializer(data=request.data)
+        params.is_valid(raise_exception=True)
+
+        filters = dict(params.validated_data)
+        filters.pop("page", None)
+        filters.pop("page_size", None)
+
+        queryset = get_admin_trip_export_queryset(**filters)
+        total = queryset.count()
+
+        if total == 0:
+            return Response(
+                {"detail": "نتیجه‌ای برای خروجی گرفتن وجود ندارد."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if total > MAX_EXPORT_ROWS:
+            return Response(
+                {
+                    "detail": (
+                        f"تعداد نتایج ({total}) بیشتر از سقف خروجی "
+                        f"({MAX_EXPORT_ROWS}) است. فیلتر را محدودتر کنید."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return build_trips_csv_response(queryset, total)

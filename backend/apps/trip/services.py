@@ -29,7 +29,16 @@ Flow اصلی HAMSUO:
 
 from django.db import transaction
 from django.utils import timezone
-from django.db.models import Q
+from django.db.models import (
+    Count,
+    F,
+    IntegerField,
+    OuterRef,
+    Q,
+    Subquery,
+    Value,
+)
+from django.db.models.functions import Coalesce
 from urllib.parse import urlencode
 from apps.auction.models import AuctionOffer
 from apps.intent.services import complete_intent
@@ -417,49 +426,174 @@ def build_navigation_url(provider, destination):
 # Admin Trip Report
 # ============================================================
 
-def get_admin_trip_report(
-        *,
-        search=None,
-        status=None,
-        driver_id=None,
-        passenger_id=None,
-        created_from=None,
-        created_to=None,
-        started_from=None,
-        started_to=None,
-        ordering="-created_at",
+_DIGITS = str.maketrans(
+    "۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩",
+    "01234567890123456789",
+)
+
+# نام فیلد مرتب‌سازی (فرانت) → مسیر واقعی در ORM
+ADMIN_ORDERING_PATHS = {
+    "created_at": "created_at",
+    "updated_at": "updated_at",
+    "started_at": "started_at",
+    "ended_at": "ended_at",
+    "status": "status",
+    "final_fare": "final_fare",
+    "discount_percent": "auction__discount_percent",
+    "passenger_count": "passenger_count",
+    "driver_phone": "driver__phone_number",
+}
+
+
+def _normalize_text(value):
+    """ارقام فارسی/عربی → انگلیسی، ی/ک عربی → فارسی."""
+    return (
+        value.translate(_DIGITS)
+        .replace("ي", "ی")
+        .replace("ك", "ک")
+        .strip()
+    )
+
+
+def _count_subquery(queryset, group_field):
+    """شمارش بدون join و بدون GROUP BY روی Trip اصلی."""
+    return Coalesce(
+        Subquery(
+            queryset.order_by()
+            .values(group_field)
+            .annotate(c=Count("pk"))
+            .values("c")[:1],
+            output_field=IntegerField(),
+        ),
+        Value(0),
+    )
+
+
+def _search_q(term):
+    """
+    یک term در این فیلدها جستجو می‌شود:
+    شناسه سفر/حراج/Intent، شماره و نام راننده، پلاک راننده،
+    شماره و نام و شناسه مسافران.
+    """
+    phone_term = term
+    if term.isdigit():
+        phone_term = term.lstrip("0") or term  # 0912... و +98912... هر دو پیدا شوند
+
+    passenger_trip_ids = TripPassenger.objects.filter(
+        Q(passenger__phone_number__icontains=phone_term)
+        | Q(passenger__first_name__icontains=term)
+        | Q(passenger__last_name__icontains=term)
+        | Q(passenger__id__icontains=term)
+    ).values("trip_id")
+
+    return (
+        Q(id__icontains=term)
+        | Q(driver__phone_number__icontains=phone_term)
+        | Q(driver__first_name__icontains=term)
+        | Q(driver__last_name__icontains=term)
+        | Q(driver__driver_profile__vehicle_plate__icontains=term)
+        | Q(auction__id__icontains=term)
+        | Q(auction__driver_intent__id__icontains=term)
+        | Q(id__in=passenger_trip_ids)
+    )
+
+
+def _filtered_queryset(
+    *,
+    search=None,
+    status=None,
+    auction_status=None,
+    driver_id=None,
+    passenger_id=None,
+    created_from=None,
+    created_to=None,
+    started_from=None,
+    started_to=None,
+    min_fare=None,
+    max_fare=None,
+    min_discount=None,
+    max_discount=None,
+    has_passengers=None,
+    ordering="-created_at",
 ):
     """
-    گزارش کامل Trip برای Admin.
-
-    این سرویس فقط وظیفه Query و آماده‌سازی داده‌های گزارش را دارد
-    و هیچ تغییری در وضعیت یا Business Logic مربوط به Trip ایجاد نمی‌کند.
-
-    قابلیت‌ها:
-        - Search
-        - Filter by Trip status
-        - Filter by Driver
-        - Filter by Passenger
-        - Filter by creation date
-        - Filter by start date
-        - Ordering
-        - Query Optimization
-
-    اطلاعات مرتبطی که همراه Trip بارگذاری می‌شوند:
-
-        Trip
-          ├── Driver
-          └── Auction
-                └── DriverIntent
-                      └── Driver
-          └── TripPassengers
-                ├── Passenger
-                └── AuctionOffer
-          └── PassengerRequests مربوط به Auction
+    هستهٔ مشترک list و export: فیلتر + مرتب‌سازی.
+    هیچ join چندرکوردی‌ای ندارد، پس distinct لازم نیست.
     """
 
-    queryset = (
-        Trip.objects
+    qs = Trip.objects.annotate(
+        passenger_count=_count_subquery(
+            TripPassenger.objects.filter(trip=OuterRef("pk")),
+            "trip",
+        )
+    )
+
+    # جستجو: هر کلمه باید جایی match شود (AND بین کلمات، OR بین فیلدها)
+    if search:
+        for term in _normalize_text(search).split():
+            qs = qs.filter(_search_q(term))
+
+    if status:
+        qs = qs.filter(status__in=status)
+
+    if auction_status:
+        qs = qs.filter(auction__status=auction_status)
+
+    if driver_id:
+        qs = qs.filter(driver_id=driver_id)
+
+    if passenger_id:
+        qs = qs.filter(
+            id__in=TripPassenger.objects.filter(
+                passenger_id=passenger_id
+            ).values("trip_id")
+        )
+
+    if created_from:
+        qs = qs.filter(created_at__date__gte=created_from)
+    if created_to:
+        qs = qs.filter(created_at__date__lte=created_to)
+
+    if started_from:
+        qs = qs.filter(started_at__date__gte=started_from)
+    if started_to:
+        qs = qs.filter(started_at__date__lte=started_to)
+
+    if min_fare is not None:
+        qs = qs.filter(final_fare__gte=min_fare)
+    if max_fare is not None:
+        qs = qs.filter(final_fare__lte=max_fare)
+
+    if min_discount is not None:
+        qs = qs.filter(auction__discount_percent__gte=min_discount)
+    if max_discount is not None:
+        qs = qs.filter(auction__discount_percent__lte=max_discount)
+
+    if has_passengers is True:
+        qs = qs.filter(passenger_count__gt=0)
+    elif has_passengers is False:
+        qs = qs.filter(passenger_count=0)
+
+    # مرتب‌سازی امن؛ null ها همیشه آخر؛ tie-breaker برای pagination پایدار
+    ordering = ordering or "-created_at"
+    desc = ordering.startswith("-")
+    path = ADMIN_ORDERING_PATHS.get(
+        ordering.lstrip("-"), "created_at"
+    )
+    expr = (
+        F(path).desc(nulls_last=True)
+        if desc
+        else F(path).asc(nulls_last=True)
+    )
+
+    return qs.order_by(expr, "-created_at", "id")
+
+
+def get_admin_trip_report(**filters):
+    """queryset گزارش کامل برای JSON (با همهٔ روابط)."""
+
+    return (
+        _filtered_queryset(**filters)
         .select_related(
             "driver",
             "auction",
@@ -474,112 +608,33 @@ def get_admin_trip_report(
             "auction__offers__passenger",
             "auction__offers__passenger_request__passenger",
         )
-        .distinct()
     )
 
-    # --------------------------------------------------------
-    # Search
-    # --------------------------------------------------------
 
-    if search:
-        search = search.strip()
+def get_admin_trip_export_queryset(**filters):
+    """queryset سبک‌تر برای CSV."""
 
-        queryset = queryset.filter(
-            Q(id__icontains=search)
-            | Q(driver__phone_number__icontains=search)
-            | Q(driver__id__icontains=search)
-            | Q(auction__id__icontains=search)
-            | Q(auction__driver_intent__id__icontains=search)
-            | Q(
-                trip_passengers__passenger__phone_number__icontains=search
-            )
-            | Q(
-                trip_passengers__passenger__id__icontains=search
-            )
+    return (
+        _filtered_queryset(**filters)
+        .select_related(
+            "driver",
+            "driver__driver_profile",
+            "auction",
         )
-
-    # --------------------------------------------------------
-    # Status Filter
-    # --------------------------------------------------------
-
-    if status:
-        queryset = queryset.filter(status=status)
-
-    # --------------------------------------------------------
-    # Driver Filter
-    # --------------------------------------------------------
-
-    if driver_id:
-        queryset = queryset.filter(driver_id=driver_id)
-
-    # --------------------------------------------------------
-    # Passenger Filter
-    # --------------------------------------------------------
-
-    if passenger_id:
-        queryset = queryset.filter(
-            trip_passengers__passenger_id=passenger_id
+        .prefetch_related("trip_passengers__passenger")
+        .annotate(
+            offer_count=_count_subquery(
+                AuctionOffer.objects.filter(
+                    auction_id=OuterRef("auction_id")
+                ),
+                "auction_id",
+            ),
+            accepted_offer_count=_count_subquery(
+                AuctionOffer.objects.filter(
+                    auction_id=OuterRef("auction_id"),
+                    status=AuctionOffer.Status.ACCEPTED,
+                ),
+                "auction_id",
+            ),
         )
-
-    # --------------------------------------------------------
-    # Trip Created Date
-    # --------------------------------------------------------
-
-    if created_from:
-        queryset = queryset.filter(
-            created_at__date__gte=created_from
-        )
-
-    if created_to:
-        queryset = queryset.filter(
-            created_at__date__lte=created_to
-        )
-
-    # --------------------------------------------------------
-    # Trip Started Date
-    # --------------------------------------------------------
-
-    if started_from:
-        queryset = queryset.filter(
-            started_at__date__gte=started_from
-        )
-
-    if started_to:
-        queryset = queryset.filter(
-            started_at__date__lte=started_to
-        )
-
-    # --------------------------------------------------------
-    # Safe Ordering
-    # --------------------------------------------------------
-
-    allowed_ordering_fields = {
-        "created_at",
-        "updated_at",
-        "started_at",
-        "ended_at",
-        "status",
-    }
-
-    if ordering:
-        requested_ordering = ordering.strip()
-
-        descending = requested_ordering.startswith("-")
-        field_name = (
-            requested_ordering[1:]
-            if descending
-            else requested_ordering
-        )
-
-        if field_name in allowed_ordering_fields:
-            ordering = (
-                f"-{field_name}"
-                if descending
-                else field_name
-            )
-        else:
-            ordering = "-created_at"
-    else:
-        ordering = "-created_at"
-
-    return queryset.order_by(ordering)
+    )

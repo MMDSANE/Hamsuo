@@ -442,3 +442,64 @@ class DriverApplicationAdminSerializer(DriverApplicationSerializer):
 
     def get_full_name(self, obj):
         return obj.user.full_name
+
+
+# ============================================================
+# Admin User Filters (مشترک بین list و export)
+# ============================================================
+
+ADMIN_USER_ORDERING_FIELDS = [
+    "created_at",
+    "phone_number",
+    "name",
+    "role",
+    "is_active",
+    "is_phone_verified",
+]
+
+ADMIN_USER_ORDERING_CHOICES = (
+    ADMIN_USER_ORDERING_FIELDS
+    + [f"-{f}" for f in ADMIN_USER_ORDERING_FIELDS]
+)
+
+
+class AdminUserFilterSerializer(serializers.Serializer):
+    """بدنه‌ی list و export کاربران (هر دو دقیقاً همین فیلترها)."""
+
+    page = serializers.IntegerField(required=False, min_value=1, default=1)
+    page_size = serializers.IntegerField(
+        required=False, min_value=1, max_value=100, default=20
+    )
+
+    search = serializers.CharField(
+        required=False, allow_blank=True, max_length=100
+    )
+
+    role = serializers.ListField(
+        child=serializers.ChoiceField(choices=User.Role.choices),
+        required=False,
+    )
+
+    is_active = serializers.BooleanField(required=False, allow_null=True)
+    is_phone_verified = serializers.BooleanField(required=False, allow_null=True)
+
+    # فقط روی رانندگان اثر دارد
+    driver_verified = serializers.BooleanField(required=False, allow_null=True)
+    driver_active = serializers.BooleanField(required=False, allow_null=True)
+
+    created_from = serializers.DateField(required=False)
+    created_to = serializers.DateField(required=False)
+
+    ordering = serializers.ChoiceField(
+        choices=ADMIN_USER_ORDERING_CHOICES,
+        required=False,
+        default="-created_at",
+    )
+
+    def validate(self, attrs):
+        lo, hi = attrs.get("created_from"), attrs.get("created_to")
+        if lo and hi and lo > hi:
+            raise serializers.ValidationError(
+                {"created_to": "created_to نباید کوچکتر از created_from باشد."}
+            )
+        return attrs

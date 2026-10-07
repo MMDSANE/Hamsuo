@@ -17,7 +17,19 @@ import {
   Hash
 } from 'lucide-react';
 import useAdminList from '../../hooks/useAdminList';
-import { listUsers, getUserDetail } from '../../services/admin/adminApi';
+import { listUsers, getUserDetail, exportUsers } from '../../services/admin/adminApi';
+import UserFilters, {
+  EMPTY_USER_FILTERS,
+  buildUserFilterBody,
+  countActiveUserFilters,
+} from './UserFilters';
+import {
+  useDebouncedValue,
+  cycleOrdering,
+  downloadCsvBlob,
+  SortableTh,
+  ExportButton,
+} from './tableKit';
 import { getErrorMessage } from '../../services/api/client';
 import { T, FONT } from '../common/ui';
 import { Badge, Notice, Pager, StatusBadge, ROLE_LABEL, fmtDate, inputStyle, tbl } from './AdminUI';
@@ -242,103 +254,123 @@ function UserModal({ userId, onClose }) {
   );
 }
 
+const DEFAULT_ORDERING = '-created_at';
+
+const COLS = [
+  { label: 'شماره همراه', sort: 'phone_number' },
+  { label: 'نام و نام خانوادگی', sort: 'name' },
+  { label: 'نقش', sort: 'role' },
+  { label: 'تأیید شماره', sort: 'is_phone_verified' },
+  { label: 'وضعیت', sort: 'is_active' },
+  { label: 'تاریخ عضویت', sort: 'created_at' },
+  { label: 'عملیات' },
+];
+
 export default function UsersPanel() {
-  const [page, setPage] = useState(1);
-  const [role, setRole] = useState('');
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
+  const [draft, setDraft] = useState(EMPTY_USER_FILTERS);
+  const filters = useDebouncedValue(draft, 450);
+  const [ordering, setOrdering] = useState(DEFAULT_ORDERING);
   const [openId, setOpenId] = useState(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
 
-  useEffect(() => {
-    const t = setTimeout(() => { setSearch(searchInput.trim()); setPage(1); }, 400);
-    return () => clearTimeout(t);
-  }, [searchInput]);
+  // بدنه‌ی فیلتر؛ هم برای لیست هم برای CSV (دقیقاً یکی)
+  const body = { ...buildUserFilterBody(filters), ordering };
+  const bodyKey = JSON.stringify(body);
 
-  const { data, loading, error, reload } = useAdminList(listUsers, { role, search, page, page_size: PAGE_SIZE });
+  // صفحه با تغییر فیلتر/مرتب‌سازی خودکار به ۱ برمی‌گردد (بدون درخواست اضافه)
+  const [pg, setPg] = useState({ key: '', page: 1 });
+  const page = pg.key === bodyKey ? pg.page : 1;
+  const setPage = (p) => setPg({ key: bodyKey, page: p });
+
+  const { data, loading, error, reload } = useAdminList(listUsers, {
+    ...body,
+    page,
+    page_size: PAGE_SIZE,
+  });
   const rows = data?.results || [];
+  const activeCount = countActiveUserFilters(draft);
+
+  const toggleSort = (key) => setOrdering((cur) => cycleOrdering(cur, key, DEFAULT_ORDERING));
+
+  const handleExport = async () => {
+    setExporting(true);
+    setExportError('');
+    try {
+      downloadCsvBlob(await exportUsers(body), 'hamsuo-users');
+    } catch (e) {
+      setExportError(getErrorMessage(e));
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <>
       <style>{CSS}</style>
       <div style={{ display: 'grid', gap: 16 }}>
+        <UserFilters
+          value={draft}
+          onChange={setDraft}
+          onReset={() => setDraft(EMPTY_USER_FILTERS)}
+          activeCount={activeCount}
+        />
 
-        {/* بخش جستجو و فیلترها */}
-        <div style={{
-          background: T.surface,
-          border: `1px solid ${T.border}`,
-          borderRadius: 14,
-          padding: 12,
-          display: 'flex',
-          gap: 10,
-          flexWrap: 'wrap',
-          alignItems: 'center'
-        }}>
-          <div style={{ position: 'relative', flex: 1, minWidth: 220 }}>
-            <Search size={16} style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', color: T.textSecondary }} />
-            <input
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="جستجو بر اساس شماره همراه یا نام..."
-              style={{
-                ...inputStyle,
-                width: '100%',
-                boxSizing: 'border-box',
-                paddingRight: 36,
-                background: T.bg,
-                border: `1px solid ${T.border}`,
-                borderRadius: 10,
-                fontSize: 12.5
-              }}
+        {/* نوار نتیجه + خروجی */}
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 10,
+          }}
+        >
+          <span style={{ fontSize: 12.5, color: T.textSecondary }}>
+            {data ? `${Number(data.count).toLocaleString('fa-IR')} کاربر یافت شد` : '…'}
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {exportError && <span style={{ fontSize: 12, color: '#ef4444' }}>{exportError}</span>}
+            <ExportButton
+              onClick={handleExport}
+              exporting={exporting}
+              disabled={!data || data.count === 0}
             />
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, position: 'relative' }}>
-            <Filter size={15} style={{ color: T.textSecondary, position: 'absolute', right: 10, pointerEvents: 'none' }} />
-            <select
-              value={role}
-              onChange={(e) => { setRole(e.target.value); setPage(1); }}
-              style={{
-                ...inputStyle,
-                paddingRight: 32,
-                background: T.bg,
-                border: `1px solid ${T.border}`,
-                borderRadius: 10,
-                fontSize: 12.5,
-                cursor: 'pointer'
-              }}
-            >
-              <option value="">همه‌ی نقش‌ها</option>
-              <option value="passenger">مسافر</option>
-              <option value="driver">راننده</option>
-              <option value="admin">مدیر سیستم</option>
-            </select>
           </div>
         </div>
 
-        {/* وضعیت بارگذاری / خطا / خالی بودن */}
         <Notice
           loading={loading && !data}
           error={error}
           empty={!loading && !error && rows.length === 0}
-          emptyText="کاربری با این مشخصات یافت نشد."
+          emptyText={activeCount ? 'کاربری با این فیلترها یافت نشد.' : 'کاربری ثبت نشده است.'}
           onRetry={reload}
         />
 
-        {/* جدول کاربران */}
         {rows.length > 0 && (
-          <div style={{
-            background: T.surface,
-            border: `1px solid ${T.border}`,
-            borderRadius: 16,
-            overflow: 'hidden',
-            boxShadow: '0 4px 20px rgba(0,0,0,0.02)'
-          }}>
+          <div
+            style={{
+              background: T.surface,
+              border: `1px solid ${T.border}`,
+              borderRadius: 16,
+              overflow: 'hidden',
+              boxShadow: '0 4px 20px rgba(0,0,0,0.02)',
+              opacity: loading ? 0.6 : 1,
+              transition: 'opacity .15s ease',
+            }}
+          >
             <div style={{ overflowX: 'auto' }}>
               <table className="modern-table">
                 <thead>
                   <tr>
-                    {['شماره همراه', 'نام و نام خانوادگی', 'نقش', 'تأیید شماره', 'وضعیت', 'تاریخ عضویت', 'عملیات'].map((h, i) => (
-                      <th key={i}>{h}</th>
+                    {COLS.map((c) => (
+                      <SortableTh
+                        key={c.label}
+                        label={c.label}
+                        sortKey={c.sort}
+                        ordering={ordering}
+                        onSort={toggleSort}
+                      />
                     ))}
                   </tr>
                 </thead>
@@ -378,7 +410,7 @@ export default function UsersPanel() {
                               padding: '5px 12px',
                               borderRadius: 8,
                               fontSize: 12,
-                              fontWeight: 600
+                              fontWeight: 600,
                             }}
                           >
                             جزئیات
@@ -393,10 +425,8 @@ export default function UsersPanel() {
           </div>
         )}
 
-        {/* صفحه‌بندی */}
         {data && <Pager page={page} pageSize={PAGE_SIZE} total={data.count} onPage={setPage} />}
 
-        {/* مودال مشاهده جزئیات کاربر */}
         {openId && <UserModal userId={openId} onClose={() => setOpenId(null)} />}
       </div>
     </>

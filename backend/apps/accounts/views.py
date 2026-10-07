@@ -22,11 +22,12 @@ from rest_framework.permissions import IsAuthenticated
 # statusهای استاندارد HTTP
 from rest_framework import status
 from django.db.models import Q
+from django.core.paginator import Paginator
 # APIView پایه DRF
 from rest_framework.views import APIView
 from rest_framework.permissions import AllowAny
 from apps.accounts.permissions import IsPassenger, IsAdmin
-
+from .exports import MAX_EXPORT_ROWS, build_users_csv_response
 # Serializerهای Authentication
 from .serializers import (
     PasswordLoginSerializer,
@@ -39,12 +40,13 @@ from .serializers import (
     AdminUserListSerializer,
     AdminUserDetailSerializer,
     AdminUserDetailRequestSerializer,
+    AdminUserFilterSerializer,
     DriverApplicationListRequestSerializer,
     DriverApplicationAdminSerializer,
 )
 from .models import User, DriverApplication
 
-from .services import AccountService
+from .services import AccountService, get_admin_user_queryset
 
 # Authenticationهای مختلف سیستم
 from .authentication.password import PasswordAuthentication
@@ -649,6 +651,84 @@ class AdminUserListView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+    def post(self, request):
+        """
+        POST /api/accounts/admin/users/
+
+        بدنه: page, page_size, search, role[], is_active, is_phone_verified,
+        driver_verified, driver_active, created_from/to, ordering
+        """
+
+        params = AdminUserFilterSerializer(data=request.data)
+        params.is_valid(raise_exception=True)
+
+        filters = dict(params.validated_data)
+        page = filters.pop("page")
+        page_size = filters.pop("page_size")
+
+        queryset = get_admin_user_queryset(**filters)
+
+        paginator = Paginator(queryset, page_size)
+        page_object = paginator.get_page(page)  # صفحهٔ خارج از محدوده → آخرین صفحه
+
+        data = AdminUserListSerializer(
+            page_object.object_list, many=True
+        ).data
+
+        return Response(
+            {
+                "count": paginator.count,
+                "page": page_object.number,
+                "page_size": page_size,
+                "total_pages": paginator.num_pages,
+                "results": data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+class AdminUserExportView(APIView):
+    """
+    POST /api/accounts/admin/users/export/
+
+    همان بدنه‌ی list (page و page_size نادیده گرفته می‌شوند)،
+    پس CSV دقیقاً همان فیلتر و مرتب‌سازی جدول را دارد.
+    """
+
+    permission_classes = [
+        IsAuthenticated,
+        IsAdmin,
+    ]
+
+    def post(self, request):
+        params = AdminUserFilterSerializer(data=request.data)
+        params.is_valid(raise_exception=True)
+
+        filters = dict(params.validated_data)
+        filters.pop("page", None)
+        filters.pop("page_size", None)
+
+        queryset = get_admin_user_queryset(**filters)
+        total = queryset.count()
+
+        if total == 0:
+            return Response(
+                {"detail": "نتیجه‌ای برای خروجی گرفتن وجود ندارد."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if total > MAX_EXPORT_ROWS:
+            return Response(
+                {
+                    "detail": (
+                        f"تعداد نتایج ({total}) بیشتر از سقف خروجی "
+                        f"({MAX_EXPORT_ROWS}) است. فیلتر را محدودتر کنید."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return build_users_csv_response(queryset, total)
 
 class AdminUserDetailView(APIView):
     """

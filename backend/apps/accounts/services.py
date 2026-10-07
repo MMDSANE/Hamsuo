@@ -20,7 +20,7 @@ AccountService
 """
 
 from django.db import IntegrityError, transaction
-
+from django.db.models import Q
 from .models import (
     User,
     DriverProfile,
@@ -613,3 +613,100 @@ class AccountService:
         )
 
         return application
+
+# ======================================================================
+# Admin User List (جستجو، فیلتر، مرتب‌سازی)
+# ======================================================================
+
+_DIGITS = str.maketrans(
+    "۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩",
+    "01234567890123456789",
+)
+
+# نام فیلد مرتب‌سازی (فرانت) → فیلدهای واقعی ORM
+ADMIN_USER_ORDERING_PATHS = {
+    "created_at": ["created_at"],
+    "phone_number": ["phone_number"],
+    "name": ["last_name", "first_name"],
+    "role": ["role"],
+    "is_active": ["is_active"],
+    "is_phone_verified": ["is_phone_verified"],
+}
+
+
+def _normalize_text(value):
+    """ارقام فارسی/عربی → انگلیسی، ی/ک عربی → فارسی."""
+    return (
+        value.translate(_DIGITS)
+        .replace("ي", "ی")
+        .replace("ك", "ک")
+        .strip()
+    )
+
+
+def _user_search_q(term):
+    phone_term = term
+    if term.isdigit():
+        phone_term = term.lstrip("0") or term  # 0912... و +98912... هر دو پیدا شوند
+
+    return (
+        Q(phone_number__icontains=phone_term)
+        | Q(first_name__icontains=term)
+        | Q(last_name__icontains=term)
+        | Q(id__icontains=term)
+        | Q(driver_profile__vehicle_plate__icontains=term)
+        | Q(driver_profile__national_id__icontains=term)
+        | Q(driver_profile__license_number__icontains=term)
+    )
+
+
+def get_admin_user_queryset(
+    *,
+    search=None,
+    role=None,
+    is_active=None,
+    is_phone_verified=None,
+    driver_verified=None,
+    driver_active=None,
+    created_from=None,
+    created_to=None,
+    ordering="-created_at",
+):
+    """هستهٔ مشترک list و export کاربران."""
+
+    qs = User.objects.select_related("driver_profile")
+
+    # هر کلمه باید جایی match شود (AND بین کلمات، OR بین فیلدها)
+    if search:
+        for term in _normalize_text(search).split():
+            qs = qs.filter(_user_search_q(term))
+
+    if role:
+        qs = qs.filter(role__in=role)
+
+    if is_active is not None:
+        qs = qs.filter(is_active=is_active)
+
+    if is_phone_verified is not None:
+        qs = qs.filter(is_phone_verified=is_phone_verified)
+
+    if driver_verified is not None:
+        qs = qs.filter(driver_profile__is_verified=driver_verified)
+
+    if driver_active is not None:
+        qs = qs.filter(driver_profile__is_active_driver=driver_active)
+
+    if created_from:
+        qs = qs.filter(created_at__date__gte=created_from)
+    if created_to:
+        qs = qs.filter(created_at__date__lte=created_to)
+
+    ordering = ordering or "-created_at"
+    desc = ordering.startswith("-")
+    fields = ADMIN_USER_ORDERING_PATHS.get(
+        ordering.lstrip("-"), ["created_at"]
+    )
+    fields = [f"-{f}" if desc else f for f in fields]
+
+    # tie-breaker برای pagination پایدار
+    return qs.order_by(*fields, "-created_at", "id")

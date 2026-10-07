@@ -20,6 +20,7 @@ from .views import (
     MeView,
     AdminUserListView,
     AdminUserDetailView,
+    AdminUserExportView,
 )
 
 urlpatterns = [
@@ -92,5 +93,11 @@ urlpatterns = [
         "admin/users/detail/",
         AdminUserDetailView.as_view(),
         name="admin-user-detail",
+    ),
+
+    path(
+        "admin/users/export/",
+        AdminUserExportView.as_view(),
+        name="admin-user-export",
     ),
 ]
