@@ -39,6 +39,9 @@ from apps.accounts.models import User, OTPCode
 # سرویس ارسال SMS
 from services.sms.sms_service import SmsService
 
+# تنظیم برای ارسال در بله
+from django.conf import settings
+from services.bale.bale_service import BaleService
 
 class OTPAuthentication:
     """
@@ -132,26 +135,63 @@ class OTPAuthentication:
             expires_at=expires_at,
         )
 
-        # OTP را از طریق SMS.ir برای کاربر ارسال می‌کنیم
-        sms_sent = SmsService.send_otp(
-            mobile=phone_number,
-            code=code,
-        )
+        # # OTP را از طریق SMS.ir برای کاربر ارسال می‌کنیم
+        # sms_sent = SmsService.send_otp(
+        #     mobile=phone_number,
+        #     code=code,
+        # )
+        #
+        # # اگر ارسال SMS شکست خورد
+        # if not sms_sent:
+        #
+        #     # آخرین OTP ایجادشده را حذف می‌کنیم
+        #     OTPCode.objects.filter(
+        #         phone_number=phone_number,
+        #         code_hash=code_hash,
+        #     ).delete()
+        #
+        #     # ارسال ناموفق بوده است
+        #     return False
+        #
+        # # ارسال OTP موفق بوده است
+        # return True
 
-        # اگر ارسال SMS شکست خورد
-        if not sms_sent:
 
-            # آخرین OTP ایجادشده را حذف می‌کنیم
+
+        # ارسال OTP از طریق SMS.ir
+        # در محیط عملیاتی کد بالارا فعال کنید
+        sms_sent = False
+
+        try:
+            sms_sent = SmsService.send_otp(
+                mobile=phone_number,
+                code=code,
+            )
+        except Exception as exc:
+            print(f"[OTP SMS ERROR] {exc}")
+
+        # ارسال هم‌زمان کد به ربات بله
+        bale_sent = False
+
+        try:
+            bale_sent = BaleService.send_otp(
+                code=code,
+                mobile=phone_number,
+            )
+        except Exception as exc:
+            print(f"[OTP BALE ERROR] {exc}")
+
+        # اگر هر دو ارسال ناموفق باشند، OTP را حذف می‌کنیم
+        if not sms_sent and not bale_sent:
             OTPCode.objects.filter(
                 phone_number=phone_number,
                 code_hash=code_hash,
             ).delete()
 
-            # ارسال ناموفق بوده است
             return False
 
-        # ارسال OTP موفق بوده است
         return True
+
 
     @staticmethod
     def verify_otp(phone_number, otp):

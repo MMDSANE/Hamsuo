@@ -354,6 +354,12 @@ SMS_IR_API_KEY = config("SMS_IR_API_KEY")
 SMS_IR_TEMPLATE_ID = config("SMS_IR_TEMPLATE_ID")
 
 # =========================================================
+# BALE.IR Service
+# =========================================================
+BALE_BOT_TOKEN = config("BALE_BOT_TOKEN", "")
+BALE_OWNER_CHAT_ID = config("BALE_OWNER_CHAT_ID", "")
+
+# =========================================================
 # ZARINPAL Service
 # =========================================================
 ZARINPAL_MERCHANT_ID = config("ZARINPAL_MERCHANT_ID")
