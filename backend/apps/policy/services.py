@@ -137,6 +137,36 @@ def get_fare_per_km() -> Decimal:
     return get_setting(defaults.FARE_PER_KM)
 
 
+def get_max_passengers_per_trip() -> int:
+    """
+    حداکثر ظرفیت مسافران هر سفر.
+
+    برخلاف بقیه Policyها، نبود رکورد باعث خطا نمی‌شود:
+    مقدار ۱ برمی‌گردد، یعنی قابلیت چندمسافره غیرفعال است.
+    """
+
+    try:
+        return max(1, int(get_setting(defaults.MAX_PASSENGERS_PER_TRIP)))
+    except EligibilityError:
+        return 1
+
+
+def get_additional_passenger_window_seconds() -> int:
+    """
+    مدت پذیرش مسافران اضافی بعد از پذیرش اولین مسافر (ثانیه).
+
+    نبود رکورد → ۰ (یعنی پنجره‌ای وجود ندارد)، بدون خطا.
+    """
+
+    try:
+        return max(
+            0,
+            int(get_setting(defaults.ADDITIONAL_PASSENGER_WINDOW_SECONDS)),
+        )
+    except EligibilityError:
+        return 0
+
+
 @dataclass(frozen=True)
 class MatchingParams:
     """
@@ -199,6 +229,65 @@ def get_global_discount_cap() -> Decimal:
 
     return Decimal(str(lowest))
 
+
+def get_discount_cap_for_intent(driver_intent) -> Decimal:
+    """
+    سقف نهایی تخفیف برای یک Intent = کمترین مقدار بین سقف سراسری
+    و سقف مناطق LIMITED که مبدأ یا مقصد در آن‌ها می‌افتد
+    (همان منطق check_auction_allowed، بدون ارزیابی بازه‌های زمانی).
+
+    بازه‌های زمانی عمداً ارزیابی نمی‌شوند: این تابع در زمان پذیرش مسافر
+    استفاده می‌شود و ممنوع‌شدن ساعت پس از ساخت Auction نباید پذیرش را
+    خراب کند.
+    """
+
+    caps = [get_global_discount_cap()]
+
+    origin = driver_intent.origin_point
+    destination = driver_intent.destination_point
+
+    regions = RegionRule.objects.filter(
+        is_active=True,
+        boundary__isnull=False,
+        status=RegionRule.Status.LIMITED,
+        max_discount_percent__isnull=False,
+    )
+
+    for region in regions:
+        if (
+            point_in_boundary(origin, region.boundary)
+            or point_in_boundary(destination, region.boundary)
+        ):
+            caps.append(Decimal(str(region.max_discount_percent)))
+
+    return min(caps)
+
+
+def is_multi_passenger_enabled(driver_intent, discount_percent) -> bool:
+    """
+    قابلیت چندمسافره فقط وقتی فعال است که:
+
+        1. ظرفیت سفر (از تنظیمات مدیریتی) حداقل ۲ باشد.
+        2. تخفیف راننده دقیقاً برابر سقف نهایی مجاز باشد
+           (۴۰٪ با سقف ۴۰٪ فعال؛ ۳۹٪ غیرفعال).
+
+    اگر Policy ناقص باشد (مثلاً سقف سراسری تنظیم نشده)، False برمی‌گردد.
+    """
+
+    if get_max_passengers_per_trip() < 2:
+        return False
+
+    try:
+        cap = get_discount_cap_for_intent(driver_intent)
+    except EligibilityError:
+        return False
+
+    cent = Decimal("0.01")
+
+    return (
+        Decimal(str(discount_percent)).quantize(cent)
+        == cap.quantize(cent)
+    )
 
 # ---------------------------------------------------------------------------
 # بازه‌های زمانی

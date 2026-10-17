@@ -38,6 +38,10 @@ DESTINATION_SCORE_WEIGHT = "destination_score_weight"
 
 FARE_PER_KM = "fare_per_km"
 
+MAX_PASSENGERS_PER_TRIP = "max_passengers_per_trip"
+
+ADDITIONAL_PASSENGER_WINDOW_SECONDS = "additional_passenger_window_seconds"
+
 
 # ---------------------------------------------------------------------------
 # Setting specification
@@ -122,5 +126,22 @@ SETTING_SPECS = {
     FARE_PER_KM: SettingSpec(
         label="Settlement: base fare per kilometer (تومان)",
         min_value=Decimal("0.01"),
+    ),
+
+    MAX_PASSENGERS_PER_TRIP: SettingSpec(
+        label="Multi-passenger: max passengers per trip (1 = disabled)",
+        integer=True,
+        min_value=Decimal("1"),
+        max_value=Decimal("8"),
+    ),
+
+    ADDITIONAL_PASSENGER_WINDOW_SECONDS: SettingSpec(
+        label=(
+            "Multi-passenger: seconds to accept additional passengers "
+            "after the first one"
+        ),
+        integer=True,
+        min_value=Decimal("1"),
+        max_value=Decimal("3600"),
     ),
 }

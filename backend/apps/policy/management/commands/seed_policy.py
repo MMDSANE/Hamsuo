@@ -1,38 +1,33 @@
+from decimal import Decimal
+
 from django.core.management.base import BaseCommand
 
-from apps.policy.defaults import DEFAULT_MAX_DISCOUNT_PERCENT, SETTING_SPECS
-from apps.policy.models import DiscountCap, PolicySetting
+from apps.policy import defaults
+from apps.policy.models import PolicySetting
+
+# مقدار اولیه فقط برای ساخت رکورد؛ بعد از آن از پنل ادمین تغییر می‌کند.
+INITIAL_VALUES = {
+    defaults.MAX_PASSENGERS_PER_TRIP: Decimal("4"),
+    defaults.ADDITIONAL_PASSENGER_WINDOW_SECONDS: Decimal("60"),
+}
 
 
 class Command(BaseCommand):
     help = (
-        "ساخت رکوردهای پیش‌فرض PolicySetting و DiscountCap "
-        "تا مدیر سیستم بتواند آن‌ها را از ادمین ویرایش کند. "
-        "چندبار اجرا کردن آن امن است و رکوردهای موجود را تغییر نمی‌دهد."
+        "ساخت رکوردهای گمشده‌ی PolicySetting (فعلاً تنظیمات چندمسافره). "
+        "چندبار اجرا کردن امن است و رکوردهای موجود را تغییر نمی‌دهد."
     )
 
     def handle(self, *args, **options):
-        created_settings = 0
+        created = 0
 
-        for key, spec in SETTING_SPECS.items():
-            _obj, created = PolicySetting.objects.get_or_create(
+        for key, value in INITIAL_VALUES.items():
+            _obj, was_created = PolicySetting.objects.get_or_create(
                 key=key,
-                defaults={"value": spec.default},
+                defaults={"value": value},
             )
-            created_settings += int(created)
-
-        cap_created = False
-
-        if not DiscountCap.objects.exists():
-            DiscountCap.objects.create(
-                name="Global discount cap",
-                max_percent=DEFAULT_MAX_DISCOUNT_PERCENT,
-            )
-            cap_created = True
+            created += int(was_created)
 
         self.stdout.write(
-            self.style.SUCCESS(
-                f"PolicySetting ساخته‌شده: {created_settings} | "
-                f"DiscountCap ساخته‌شده: {int(cap_created)}"
-            )
+            self.style.SUCCESS(f"PolicySetting ساخته‌شده: {created}")
         )
