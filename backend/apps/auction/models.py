@@ -59,6 +59,16 @@ class Auction(models.Model):
     activated_at = models.DateTimeField(null=True, blank=True)
     expires_at = models.DateTimeField(null=True, blank=True)
 
+    # --- پذیرش چندمسافره ---
+    # ظرفیت سفر؛ در لحظه‌ی اولین پذیرش از Policy خوانده و اینجا ثبت می‌شود
+    # تا تغییر تنظیمات ادمین وسط سفر چیزی را خراب نکند. ۱ = تک‌مسافره.
+    passenger_capacity = models.PositiveSmallIntegerField(default=1)
+
+    # پایان پنجره‌ی پذیرش مسافران اضافی (ساعت معتبر سمت سرور).
+    # null = پنجره‌ای وجود ندارد/ندارد. این فیلد با expires_at (انقضای
+    # معمول حراج) و started_at سفر یکی نیست.
+    additional_passengers_until = models.DateTimeField(null=True, blank=True)
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -67,6 +77,7 @@ class Auction(models.Model):
         indexes = [
             models.Index(fields=["status"]),
             models.Index(fields=["expires_at"]),
+            models.Index(fields=["additional_passengers_until"]),
         ]
 
     def __str__(self):

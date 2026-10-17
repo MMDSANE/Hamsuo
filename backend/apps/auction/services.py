@@ -25,9 +25,8 @@ Business Logic مربوط به Auction، تصمیم Passenger و DailyQuota.
 - Passenger فقط Auction را Accept یا Reject می‌کند.
 """
 
-from datetime import timedelta
-
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from core.exceptions import EligibilityError, InvalidStateTransitionError
@@ -35,13 +34,16 @@ from apps.intent.models import DriverIntent
 from apps.matching.models import PassengerRequest
 from apps.policy.services import (
     check_auction_allowed,
+    get_additional_passenger_window_seconds,
     get_daily_auction_quota,
     get_default_auction_duration_minutes,
+    get_max_passengers_per_trip,
+    is_multi_passenger_enabled,
 )
+from apps.trip.models import Trip, TripPassenger
 
 from .models import Auction, AuctionOffer, DailyQuota
-from realtime.services import notify_driver
-
+from realtime.services import notify_driver, notify_passenger
 
 # ---------------------------------------------------------------------------
 # قوانین Auction
@@ -333,6 +335,7 @@ def expire_due_auctions() -> int:
         .filter(
             status=Auction.Status.ACTIVE,
             expires_at__lte=now,
+            additional_passengers_until__isnull=True,
         )
         .select_related("driver_intent")
     )
@@ -361,6 +364,145 @@ def expire_due_auctions() -> int:
     return len(due_auctions)
 
 
+# ---------------------------------------------------------------------------
+# پذیرش چندمسافره: helperها
+# ---------------------------------------------------------------------------
+
+def _active_trip_passenger_ids(trip):
+    """مسافران معتبر سفر؛ مسافر لغوشده ظرفیت را اشغال نمی‌کند."""
+
+    return list(
+        trip.trip_passengers
+        .exclude(status=TripPassenger.Status.CANCELLED)
+        .values_list("passenger_id", flat=True)
+    )
+
+
+def _joining_payload(auction, trip, passenger_ids):
+    """وضعیت تعداد/ظرفیت/تایمر (server_time برای شمارش معکوس سمت کلاینت)."""
+
+    until = auction.additional_passengers_until
+
+    return {
+        "trip_id": str(trip.id) if trip else None,
+        "auction_id": str(auction.id),
+        "passenger_count": len(passenger_ids),
+        "passenger_capacity": auction.passenger_capacity,
+        "joining_until": until.isoformat() if until else None,
+        "server_time": timezone.now().isoformat(),
+    }
+
+
+def _notify_joining_updated(auction, trip):
+    """
+    به مسافرانی که هنوز درباره‌ی این Auction تصمیم نگرفته‌اند (Offer در
+    انتظار) تعداد مسافران و زمان باقی‌مانده را اطلاع می‌دهد.
+    """
+
+    payload = _joining_payload(
+        auction,
+        trip,
+        _active_trip_passenger_ids(trip),
+    )
+
+    pending_passenger_ids = (
+        AuctionOffer.objects
+        .filter(auction=auction, status=AuctionOffer.Status.PENDING)
+        .values_list("passenger_id", flat=True)
+    )
+
+    for passenger_id in pending_passenger_ids:
+        notify_passenger(
+            passenger_id,
+            "auction.joining_updated",
+            payload,
+        )
+
+
+def _close_joining(auction, trip, reason):
+    """
+    بستن پذیرش مسافر جدید (فقط پذیرش؛ سفر را شروع نمی‌کند).
+
+    reason: "timeout" | "full" | "started"
+    """
+
+    auction.status = Auction.Status.CLOSED
+    auction.save(update_fields=["status", "updated_at"])
+
+    passenger_ids = _active_trip_passenger_ids(trip) if trip else []
+
+    payload = {
+        **_joining_payload(auction, trip, passenger_ids),
+        "reason": reason,
+    }
+
+    notify_driver(
+        auction.driver_intent.driver_id,
+        "trip.joining_closed",
+        payload,
+    )
+
+    for passenger_id in passenger_ids:
+        notify_passenger(passenger_id, "trip.joining_closed", payload)
+
+    # مسافرانی که تصمیم نگرفته بودند: پیشنهاد از لیستشان حذف می‌شود.
+    _broadcast_offer_gone(auction)
+
+
+def close_due_additional_windows() -> int:
+    """
+    حراج‌هایی را می‌بندد که پنجره‌ی پذیرش مسافر اضافی‌شان تمام شده
+    یا سفرشان دیگر PENDING نیست (راننده شروع کرده).
+
+    Celery Beat آن را هر ۳۰ ثانیه صدا می‌زند؛ اما درستی پذیرش به این
+    Task وابسته نیست، چون accept_auction زمان را خودش بررسی می‌کند.
+    """
+
+    now = timezone.now()
+
+    candidate_ids = list(
+        Auction.objects
+        .filter(
+            status=Auction.Status.ACTIVE,
+            additional_passengers_until__isnull=False,
+        )
+        .filter(
+            Q(additional_passengers_until__lte=now)
+            | Q(trip__status__in=[
+                Trip.Status.ONGOING,
+                Trip.Status.COMPLETED,
+                Trip.Status.CANCELLED,
+            ])
+        )
+        .values_list("id", flat=True)
+    )
+
+    closed = 0
+
+    for auction_id in candidate_ids:
+        with transaction.atomic():
+            auction = (
+                Auction.objects
+                .select_for_update()
+                .get(pk=auction_id)
+            )
+
+            if auction.status != Auction.Status.ACTIVE:
+                continue
+
+            trip = Trip.objects.filter(auction=auction).first()
+
+            reason = (
+                "started"
+                if trip is not None and trip.status != Trip.Status.PENDING
+                else "timeout"
+            )
+
+            _close_joining(auction, trip, reason)
+            closed += 1
+
+    return closed
+
 @transaction.atomic
 def accept_auction(
     auction: Auction,
@@ -370,15 +512,22 @@ def accept_auction(
     """
     قبول کردن یک Auction توسط Passenger.
 
-    در معماری جدید، AuctionOffer از قبل هنگام Matching ساخته شده
-    و وضعیت آن PENDING است.
+    تک‌مسافره (رفتار قبلی):
+        اولین پذیرش → Trip + TripPassenger → Auction CLOSED.
 
-    بنابراین هنگام Accept:
+    چندمسافره (فقط وقتی تخفیف دقیقاً برابر سقف نهایی مجاز است و
+    ظرفیت/پنجره در Policy بیشتر از ۱ باشد):
+        اولین پذیرش → Trip + TripPassenger، تایمر شروع می‌شود،
+                       Auction ACTIVE می‌ماند.
+        پذیرش‌های بعدی → همان Trip، تا وقتی:
+                       سفر PENDING باشد، پنجره باز باشد و ظرفیت باقی بماند.
+        پر شدن ظرفیت / پایان پنجره / شروع سفر → Auction CLOSED.
 
-        PENDING → ACCEPTED
-
-    و Offer جدید برای همان PassengerRequest ساخته نمی‌شود.
+    قفل Auction همه‌ی پذیرش‌های هم‌زمان همان Auction را سریال می‌کند؛
+    بنابراین ظرفیت هرگز بیشتر از حد مجاز نمی‌شود.
     """
+
+    from apps.trip.services import create_trip_from_accepted_offer
 
     auction = (
         Auction.objects
@@ -386,11 +535,48 @@ def accept_auction(
         .get(pk=auction.pk)
     )
 
+    now = timezone.now()
+
     if auction.status != Auction.Status.ACTIVE:
         raise InvalidStateTransitionError(
             f"Auction در وضعیت «{auction.status}» "
             "قابل قبول نیست."
         )
+
+    trip = (
+        Trip.objects
+        .select_for_update()
+        .filter(auction=auction)
+        .first()
+    )
+
+    is_first = trip is None
+
+    # -----------------------------------------------------------------
+    # پیوستن به سفر موجود: اعتبارسنجی سمت سرور
+    # -----------------------------------------------------------------
+
+    if not is_first:
+        if trip.status != Trip.Status.PENDING:
+            raise InvalidStateTransitionError(
+                "سفر شروع شده است و پذیرش مسافر جدید ممکن نیست."
+            )
+
+        if (
+            auction.additional_passengers_until is None
+            or now >= auction.additional_passengers_until
+        ):
+            raise InvalidStateTransitionError(
+                "زمان پیوستن مسافران اضافی به پایان رسیده است."
+            )
+
+        if (
+            len(_active_trip_passenger_ids(trip))
+            >= auction.passenger_capacity
+        ):
+            raise InvalidStateTransitionError(
+                "ظرفیت این سفر تکمیل شده است."
+            )
 
     offer = (
         AuctionOffer.objects
@@ -445,29 +631,100 @@ def accept_auction(
         ]
     )
 
-    from apps.trip.services import create_trip_from_accepted_offer
-
+    # Trip را می‌سازد یا مسافر را به Trip موجود اضافه می‌کند (Idempotent).
     trip = create_trip_from_accepted_offer(offer)
 
-    auction.status = Auction.Status.CLOSED
+    driver_id = auction.driver_intent.driver_id
 
-    auction.save(
-        update_fields=[
-            "status",
-            "updated_at",
-        ]
-    )
+    # -----------------------------------------------------------------
+    # اولین پذیرش
+    # -----------------------------------------------------------------
 
-    notify_driver(
-        auction.driver_intent.driver_id,
-        "auction.accepted",
-        {
-            "auction_id": str(auction.id),
-            "trip_id": str(trip.id),
-        },
-    )
+    if is_first:
+        capacity = get_max_passengers_per_trip()
+        window_seconds = get_additional_passenger_window_seconds()
 
-    _broadcast_offer_gone(auction)
+        multi = (
+            capacity >= 2
+            and window_seconds > 0
+            and is_multi_passenger_enabled(
+                auction.driver_intent,
+                auction.discount_percent,
+            )
+        )
+
+        if not multi:
+            # رفتار قبلی تک‌مسافره
+            auction.status = Auction.Status.CLOSED
+
+            auction.save(
+                update_fields=[
+                    "status",
+                    "updated_at",
+                ]
+            )
+
+            notify_driver(
+                driver_id,
+                "auction.accepted",
+                {
+                    "auction_id": str(auction.id),
+                    "trip_id": str(trip.id),
+                },
+            )
+
+            _broadcast_offer_gone(auction)
+
+            return offer
+
+        auction.passenger_capacity = capacity
+        auction.additional_passengers_until = now + timedelta(
+            seconds=window_seconds
+        )
+
+        auction.save(
+            update_fields=[
+                "passenger_capacity",
+                "additional_passengers_until",
+                "updated_at",
+            ]
+        )
+
+        notify_driver(
+            driver_id,
+            "auction.accepted",
+            _joining_payload(
+                auction,
+                trip,
+                _active_trip_passenger_ids(trip),
+            ),
+        )
+
+        _notify_joining_updated(auction, trip)
+
+        return offer
+
+    # -----------------------------------------------------------------
+    # مسافر اضافی
+    # -----------------------------------------------------------------
+
+    passenger_ids = _active_trip_passenger_ids(trip)
+    payload = _joining_payload(auction, trip, passenger_ids)
+
+    notify_driver(driver_id, "trip.passenger_joined", payload)
+
+    for passenger_id in passenger_ids:
+        if passenger_id != passenger.id:
+            notify_passenger(
+                passenger_id,
+                "trip.passenger_joined",
+                payload,
+            )
+
+    if len(passenger_ids) >= auction.passenger_capacity:
+        _close_joining(auction, trip, "full")
+    else:
+        _notify_joining_updated(auction, trip)
 
     return offer
 
@@ -539,14 +796,24 @@ def reject_auction(
 
 def get_active_auctions():
     """
-    برگرداندن تمام Auctionهای فعال.
+    برگرداندن Auctionهای قابل پذیرش.
 
-    Passenger از این لیست پیشنهادهای موجود را مشاهده می‌کند.
+    حراجی که پنجره‌ی پذیرش مسافر اضافی‌اش تمام شده یا سفرش دیگر
+    PENDING نیست، حتی اگر Task بستن هنوز اجرا نشده باشد، قابل پذیرش
+    نیست و در لیست/Matching نمی‌آید.
     """
 
     return (
         Auction.objects
         .filter(status=Auction.Status.ACTIVE)
+        .exclude(additional_passengers_until__lte=timezone.now())
+        .exclude(
+            trip__status__in=[
+                Trip.Status.ONGOING,
+                Trip.Status.COMPLETED,
+                Trip.Status.CANCELLED,
+            ]
+        )
         .select_related(
             "driver_intent",
             "driver_intent__driver",

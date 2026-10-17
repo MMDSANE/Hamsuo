@@ -104,13 +104,29 @@ def create_trip_from_accepted_offer(auction_offer):
 
     # اگر برای این Auction قبلاً Trip ساخته شده باشد،
     # Trip موجود را برمی‌گردانیم و Trip تکراری ایجاد نمی‌کنیم.
+    # اگر برای این Auction قبلاً Trip ساخته شده باشد،
+    # مسافر پذیرفته‌شده به همان Trip اضافه می‌شود (Idempotent).
     existing_trip = (
         Trip.objects
+        .select_for_update()
         .filter(auction=auction)
         .first()
     )
 
     if existing_trip:
+        already_in_trip = TripPassenger.objects.filter(
+            trip=existing_trip,
+            passenger=offer.passenger,
+        ).exists()
+
+        if not already_in_trip:
+            TripPassenger.objects.create(
+                trip=existing_trip,
+                passenger=offer.passenger,
+                auction_offer=offer,
+                status=TripPassenger.Status.BOOKED,
+            )
+
         return existing_trip
 
     # راننده از DriverIntent مربوط به Auction استخراج می‌شود.

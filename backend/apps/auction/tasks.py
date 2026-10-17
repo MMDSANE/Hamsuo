@@ -29,3 +29,15 @@ def expire_due_auctions_task():
     count = expire_due_auctions()
 
     return count
+
+
+@shared_task(name="auction.close_due_additional_windows")
+def close_due_additional_windows_task():
+    """
+    بستن پذیرش مسافران اضافی برای حراج‌هایی که پنجره‌شان تمام شده
+    (یا سفرشان شروع شده). فقط پذیرش را می‌بندد؛ سفر را شروع نمی‌کند.
+    """
+
+    from apps.auction.services import close_due_additional_windows
+
+    return close_due_additional_windows()

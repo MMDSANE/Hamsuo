@@ -244,6 +244,11 @@ CELERY_BEAT_SCHEDULE = {
         "task": "auction.expire_due_auctions",
         "schedule": 30.0,  # ثانیه
     },
+
+    "close-due-additional-windows": {
+        "task": "auction.close_due_additional_windows",
+        "schedule": 30.0,
+    },
 }
 
 
