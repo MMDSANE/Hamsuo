@@ -8,7 +8,9 @@ from apps.auction.models import Auction, AuctionOffer
 from apps.auction.services import accept_auction
 from apps.intent.models import DriverIntent
 from apps.trip.models import Trip, TripPassenger
-
+from apps.matching.models import PassengerRequest
+from apps.policy import defaults
+from apps.policy.models import PolicySetting
 
 User = get_user_model()
 
@@ -43,6 +45,27 @@ class AcceptAuctionTripTests(TestCase):
             driver_intent=self.intent,
             discount_percent=Decimal("20.00"),
             status=Auction.Status.ACTIVE,
+        )
+
+        PolicySetting.objects.update_or_create(
+            key=defaults.FARE_PER_KM,
+            defaults={"value": Decimal("50000"), "is_active": True},
+        )
+
+        # accept_auction فقط Offerی را قبول می‌کند که PassengerRequest آن
+        # MATCHED باشد؛ این همان وضعیتی است که Matching واقعی می‌سازد.
+        self.passenger_request = PassengerRequest.objects.create(
+            passenger=self.passenger,
+            origin_point=Point(51.3900, 35.6900),
+            destination_point=Point(51.4190, 35.7190),
+            status=PassengerRequest.Status.MATCHED,
+        )
+
+        self.offer = AuctionOffer.objects.create(
+            auction=self.auction,
+            passenger=self.passenger,
+            passenger_request=self.passenger_request,
+            status=AuctionOffer.Status.PENDING,
         )
 
     def test_accept_auction_creates_trip(self):

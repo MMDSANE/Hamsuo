@@ -94,44 +94,46 @@ def preview_fare(origin_point, destination_point):
 
 
 @transaction.atomic
-def create_settlement_for_trip(
+def create_settlements_for_trip(
     trip,
     driver_intent=None,
     discount_percent=None,
-) -> Settlement:
+) -> list:
     """
-    ساخت Settlement برای یک Trip تکمیل‌شده.
-
-    مبلغ Settlement از final_fare ذخیره‌شده روی Trip استفاده می‌کند
-    تا تغییرات بعدی Policy باعث تغییر مبلغ سفر نشود.
+    برای هر مسافر فعال Trip (لغوشده‌ها نه) یک Settlement می‌سازد.
+    هر مسافر کل کرایه‌ی تخفیف‌خورده‌ی Trip را جداگانه می‌پردازد.
+    تکرار صدا زدن، Settlement تکراری نمی‌سازد.
     """
 
-    if hasattr(trip, "settlement"):
-        raise BusinessLogicError("این Trip قبلاً یک Settlement دارد.")
+    from apps.trip.models import TripPassenger
 
     if trip.final_fare is None:
         if driver_intent is None or discount_percent is None:
-            raise BusinessLogicError(
-                "قیمت نهایی Trip مشخص نشده است."
-            )
+            raise BusinessLogicError("قیمت نهایی Trip مشخص نشده است.")
 
-        amount = calculate_fare(
-            driver_intent,
-            discount_percent,
-        )
+        trip.final_fare = calculate_fare(driver_intent, discount_percent)
+        trip.save(update_fields=["final_fare", "updated_at"])
 
-        trip.final_fare = amount
-        trip.save(
-            update_fields=["final_fare", "updated_at"]
-        )
-    else:
-        amount = trip.final_fare
-
-    return Settlement.objects.create(
-        trip=trip,
-        amount=amount,
-        status=Settlement.Status.PENDING,
+    passenger_ids = (
+        trip.trip_passengers
+        .exclude(status=TripPassenger.Status.CANCELLED)
+        .values_list("passenger_id", flat=True)
     )
+
+    settlements = []
+
+    for passenger_id in passenger_ids:
+        settlement, _ = Settlement.objects.get_or_create(
+            trip=trip,
+            passenger_id=passenger_id,
+            defaults={
+                "amount": trip.final_fare,
+                "status": Settlement.Status.PENDING,
+            },
+        )
+        settlements.append(settlement)
+
+    return settlements
 
 
 @transaction.atomic
@@ -145,6 +147,7 @@ def record_payment(settlement: Settlement, method: str, amount=None) -> Payment:
 
     payment = Payment.objects.create(
         trip=settlement.trip,
+        passenger=settlement.passenger,
         amount=amount if amount is not None else settlement.amount,
         method=method,
         status=Payment.Status.PENDING,
@@ -164,9 +167,13 @@ def mark_payment_paid(payment: Payment, paid_at=None) -> Payment:
     payment.full_clean()
     payment.save(update_fields=["status", "paid_at"])
 
-    settlement = getattr(payment.trip, "settlement", None)
+    settlement = Settlement.objects.filter(
+        trip=payment.trip,
+        passenger=payment.passenger,
+        status=Settlement.Status.PENDING,
+    ).first()
 
-    if settlement is not None and settlement.status == Settlement.Status.PENDING:
+    if settlement is not None:
         settlement.payment = payment
         settlement.status = Settlement.Status.SETTLED
         settlement.save(update_fields=["payment", "status", "updated_at"])

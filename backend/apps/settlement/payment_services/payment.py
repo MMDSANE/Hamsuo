@@ -4,7 +4,7 @@ from django.db import transaction
 
 from core.exceptions import BusinessLogicError
 
-from apps.trip.models import Trip
+from apps.trip.models import Trip, TripPassenger
 from apps.settlement.models import Payment
 
 from .zarinpal import ZarinPalService
@@ -30,8 +30,19 @@ def create_zarinpal_payment(*, trip, passenger, callback_url) -> dict:
             "این مسافر عضو این Trip نیست."
         )
 
-    if Payment.objects.filter(trip=trip, status=Payment.Status.PAID).exists():
-        raise BusinessLogicError("این Trip قبلاً پرداخت شده است.")
+    if trip_passenger.status == TripPassenger.Status.CANCELLED:
+        raise BusinessLogicError(
+            "این مسافر سفر را لغو کرده است."
+        )
+
+    if Payment.objects.filter(
+        trip=trip,
+        passenger=passenger,
+        status=Payment.Status.PAID
+    ).exists():
+        raise BusinessLogicError(
+            "شما قبلاً این سفر را پرداخت کرده‌اید."
+        )
 
     if trip.status not in (
         Trip.Status.PENDING,
@@ -51,6 +62,7 @@ def create_zarinpal_payment(*, trip, passenger, callback_url) -> dict:
         Payment.objects
         .filter(
             trip=trip,
+            passenger=passenger,
             method=Payment.Method.CARD,
             status=Payment.Status.PENDING,
         )
@@ -83,6 +95,7 @@ def create_zarinpal_payment(*, trip, passenger, callback_url) -> dict:
 
     payment = Payment.objects.create(
         trip=trip,
+        passenger=passenger,
         amount=amount_toman,
         method=Payment.Method.CARD,
         status=Payment.Status.PENDING,

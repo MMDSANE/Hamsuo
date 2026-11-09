@@ -69,7 +69,7 @@ class PaymentSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Payment
-        fields = ["id", "trip", "amount", "method", "status", "paid_at", "created_at"]
+        fields = ["id", "trip", "passenger", "amount", "method", "status", "paid_at", "created_at"]
         read_only_fields = fields
 
 
@@ -79,7 +79,7 @@ class SettlementSerializer(serializers.ModelSerializer):
     class Meta:
         model = Settlement
         fields = [
-            "id", "trip", "payment", "refund_policy",
+            "id", "trip", "passenger", "payment", "refund_policy",
             "amount", "refund_amount", "status",
             "created_at", "updated_at",
         ]

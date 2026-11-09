@@ -40,23 +40,88 @@ from django.db.models import (
 )
 from django.db.models.functions import Coalesce
 from urllib.parse import urlencode
-from apps.auction.models import AuctionOffer
+from apps.auction.models import Auction, AuctionOffer
 from apps.intent.services import complete_intent
-from apps.settlement.services import create_settlement_for_trip
+from apps.settlement.services import create_settlements_for_trip
 from apps.matching.models import PassengerRequest
 from .models import Trip, TripPassenger
 from apps.settlement.services import (
     calculate_fare,
-    create_settlement_for_trip,
+    create_settlements_for_trip,
 )
 from realtime.services import notify_driver, notify_passenger
-from apps.auction.services import expire_auction
+from apps.auction.services import (
+    _close_joining,
+    _notify_joining_updated,
+    expire_auction,
+)
 from apps.intent.models import DriverIntent
+
+
+# ============================================================
+# Helperهای چندمسافره
+# ============================================================
+
+
+def _active_passengers(trip):
+    """مسافر لغوشده نه ظرفیت را اشغال می‌کند و نه در سفر حساب می‌شود."""
+
+    return trip.trip_passengers.exclude(
+        status=TripPassenger.Status.CANCELLED
+    )
+
+
+def _active_passenger_ids(trip):
+    return list(_active_passengers(trip).values_list("passenger_id", flat=True))
+
+
+def _lock_trip_and_auction(trip_pk):
+    """
+    ترتیب قفل همیشه Auction → Trip است (همان ترتیب accept_auction)
+    تا بین پذیرش هم‌زمان و لغو/شروع Deadlock پیش نیاید.
+    """
+
+    auction_id = (
+        Trip.objects
+        .filter(pk=trip_pk)
+        .values_list("auction_id", flat=True)
+        .first()
+    )
+
+    auction = (
+        Auction.objects.select_for_update().get(pk=auction_id)
+        if auction_id
+        else None
+    )
+
+    trip = Trip.objects.select_for_update().get(pk=trip_pk)
+
+    return trip, auction
+
+
+def _joining_open(auction):
+    return (
+        auction is not None
+        and auction.status == Auction.Status.ACTIVE
+        and auction.additional_passengers_until is not None
+        and timezone.now() < auction.additional_passengers_until
+    )
+
+
+def _counts_payload(trip, auction):
+    until = auction.additional_passengers_until if auction else None
+
+    return {
+        "trip_id": str(trip.id),
+        "passenger_count": _active_passengers(trip).count(),
+        "passenger_capacity": auction.passenger_capacity if auction else 1,
+        "joining_until": until.isoformat() if until else None,
+        "server_time": timezone.now().isoformat(),
+    }
 
 # ============================================================
 # Trip Creation
 # ============================================================
-
 
 @transaction.atomic
 def create_trip_from_accepted_offer(auction_offer):
@@ -114,18 +179,23 @@ def create_trip_from_accepted_offer(auction_offer):
     )
 
     if existing_trip:
-        already_in_trip = TripPassenger.objects.filter(
+        trip_passenger = TripPassenger.objects.filter(
             trip=existing_trip,
             passenger=offer.passenger,
-        ).exists()
+        ).first()
 
-        if not already_in_trip:
+        if trip_passenger is None:
             TripPassenger.objects.create(
                 trip=existing_trip,
                 passenger=offer.passenger,
                 auction_offer=offer,
                 status=TripPassenger.Status.BOOKED,
             )
+
+        elif trip_passenger.status == TripPassenger.Status.CANCELLED:
+            trip_passenger.status = TripPassenger.Status.BOOKED
+            trip_passenger.auction_offer = offer
+            trip_passenger.save(update_fields=["status", "auction_offer"])
 
         return existing_trip
 
@@ -160,22 +230,22 @@ def create_trip_from_accepted_offer(auction_offer):
 # Trip Start
 # ============================================================
 
-
 @transaction.atomic
 def start_trip(trip):
     """
-    Trip را از حالت PENDING به ONGOING منتقل می‌کند.
+    Trip را از PENDING به ONGOING می‌برد و پنجره‌ی پیوستن مسافر را می‌بندد.
     """
 
-    trip = (
-        Trip.objects
-        .select_for_update()
-        .get(pk=trip.pk)
-    )
+    trip, auction = _lock_trip_and_auction(trip.pk)
 
     if trip.status != Trip.Status.PENDING:
         raise ValueError(
             "Only a pending trip can be started."
+        )
+
+    if not _active_passengers(trip).exists():
+        raise ValueError(
+            "Trip has no active passengers."
         )
 
     trip.started_at = timezone.now()
@@ -189,7 +259,15 @@ def start_trip(trip):
         ]
     )
 
-    for passenger_id in trip.trip_passengers.values_list("passenger_id", flat=True):
+    # از لحظه‌ی شروع، مسافر جدید پذیرفته نمی‌شود.
+    if (
+        auction is not None
+        and auction.status == Auction.Status.ACTIVE
+        and auction.additional_passengers_until is not None
+    ):
+        _close_joining(auction, trip, "started")
+
+    for passenger_id in _active_passenger_ids(trip):
         notify_passenger(
             passenger_id,
             "trip.started",
@@ -237,18 +315,20 @@ def complete_trip(trip):
 
         complete_intent(intent)
 
-        create_settlement_for_trip(
+        create_settlements_for_trip(
             trip=trip,
             driver_intent=intent,
             discount_percent=auction.discount_percent,
         )
 
-        passenger_ids = list(
-            trip.trip_passengers.values_list(
-                "passenger_id",
-                flat=True,
-            )
-        )
+        # passenger_ids = list(
+        #     trip.trip_passengers.values_list(
+        #         "passenger_id",
+        #         flat=True,
+        #     )
+        # )
+
+        passenger_ids = _active_passenger_ids(trip)
 
         if passenger_ids:
             PassengerRequest.objects.filter(
@@ -270,7 +350,7 @@ def complete_trip(trip):
         {"trip_id": str(trip.id)},
     )
 
-    for passenger_id in trip.trip_passengers.values_list("passenger_id", flat=True):
+    for passenger_id in _active_passenger_ids(trip):
         notify_passenger(
             passenger_id,
             "trip.completed",
@@ -282,42 +362,14 @@ def complete_trip(trip):
 
     return trip
 
-# برای مواقعی که یکی از دو طرف برای سفر پشیمان شدند
-@transaction.atomic
-def cancel_trip(trip, user):
+def _cancel_whole_trip(trip, auction, cancelled_by):
     """
-    لغو Trip توسط Driver یا Passenger.
+    لغو کامل Trip (قفل‌ها از قبل گرفته شده‌اند).
 
-    هرکدام از طرفین که Trip را لغو کند،
-    طرف مقابل از طریق Realtime مطلع می‌شود.
+    cancelled_by: "driver" | "passenger" | "system"
+    Requestهای مسافران لغوشده دست نمی‌خورند (ممکن است Request جدید داشته باشند).
     """
 
-    trip = (
-        Trip.objects
-        .select_for_update()
-        .get(pk=trip.pk)
-    )
-
-    if trip.status != Trip.Status.PENDING:
-        raise ValueError(
-            "فقط سفرهای در انتظار شروع قابل لغو هستند، سفر شروع شده لغو نمی‌گردد."
-        )
-
-    # مشخص کردن نقش درخواست‌کننده
-    if trip.driver_id == user.id:
-        cancelled_by = "driver"
-
-    elif trip.trip_passengers.filter(
-        passenger_id=user.id
-    ).exists():
-        cancelled_by = "passenger"
-
-    else:
-        raise PermissionError(
-            "شما در این سفر حضور ندارید."
-        )
-
-    # لغو Trip
     trip.status = Trip.Status.CANCELLED
     trip.ended_at = timezone.now()
 
@@ -329,13 +381,7 @@ def cancel_trip(trip, user):
         ]
     )
 
-    # لغو PassengerRequestهای مربوط به این سفر
-    passenger_ids = list(
-        trip.trip_passengers.values_list(
-            "passenger_id",
-            flat=True,
-        )
-    )
+    passenger_ids = _active_passenger_ids(trip)
 
     if passenger_ids:
         PassengerRequest.objects.filter(
@@ -351,9 +397,7 @@ def cancel_trip(trip, user):
             updated_at=timezone.now(),
         )
 
-    # لغو Intent و Auction مربوط به سفر
-    if trip.auction_id:
-        auction = trip.auction
+    if auction is not None:
         intent = auction.driver_intent
 
         if intent.status in (
@@ -362,39 +406,112 @@ def cancel_trip(trip, user):
             DriverIntent.Status.ACTIVE,
         ):
             intent.status = DriverIntent.Status.CANCELLED
-            intent.save(
-                update_fields=[
-                    "status",
-                    "updated_at",
-                ]
-            )
+            intent.save(update_fields=["status", "updated_at"])
 
-        if auction.status == auction.Status.ACTIVE:
+        if auction.status == Auction.Status.ACTIVE:
             expire_auction(auction)
 
-    # اطلاع به طرف مقابل
+    payload = {
+        "trip_id": str(trip.id),
+        "cancelled_by": cancelled_by,
+    }
+
     if cancelled_by == "driver":
         for passenger_id in passenger_ids:
-            notify_passenger(
-                passenger_id,
-                "trip.cancelled",
-                {
-                    "trip_id": str(trip.id),
-                    "cancelled_by": "driver",
-                },
-            )
-
+            notify_passenger(passenger_id, "trip.cancelled", payload)
     else:
-        notify_driver(
-            trip.driver_id,
-            "trip.cancelled",
-            {
-                "trip_id": str(trip.id),
-                "cancelled_by": "passenger",
-            },
-        )
+        notify_driver(trip.driver_id, "trip.cancelled", payload)
 
     return trip
+
+
+@transaction.atomic
+def cancel_trip(trip, user):
+    """
+    لغو توسط Driver یا Passenger (فقط تا قبل از شروع سفر).
+
+    Driver:    کل Trip لغو می‌شود.
+    Passenger: فقط خودش از Trip حذف می‌شود؛ Trip و بقیه می‌مانند.
+               اگر آخرین مسافر باشد و پنجره‌ی پیوستن بسته باشد،
+               Trip خالی می‌ماند و بنابراین کامل لغو می‌شود.
+    لغو تکراری یک مسافر Idempotent است.
+    """
+
+    trip, auction = _lock_trip_and_auction(trip.pk)
+
+    if trip.driver_id == user.id:
+        if trip.status != Trip.Status.PENDING:
+            raise ValueError(
+                "فقط سفرهای در انتظار شروع قابل لغو هستند، سفر شروع شده لغو نمی‌گردد."
+            )
+
+        return _cancel_whole_trip(trip, auction, "driver")
+
+    trip_passenger = (
+        trip.trip_passengers
+        .select_for_update()
+        .filter(passenger_id=user.id)
+        .first()
+    )
+
+    if trip_passenger is None:
+        raise PermissionError("شما در این سفر حضور ندارید.")
+
+    if trip_passenger.status == TripPassenger.Status.CANCELLED:
+        return trip
+
+    if trip.status != Trip.Status.PENDING:
+        raise ValueError(
+            "فقط سفرهای در انتظار شروع قابل لغو هستند، سفر شروع شده لغو نمی‌گردد."
+        )
+
+    trip_passenger.status = TripPassenger.Status.CANCELLED
+    trip_passenger.save(update_fields=["status"])
+
+    PassengerRequest.objects.filter(
+        passenger_id=user.id,
+        status__in=[
+            PassengerRequest.Status.PENDING,
+            PassengerRequest.Status.MATCHED,
+            PassengerRequest.Status.NO_MATCH,
+            PassengerRequest.Status.ACCEPTED,
+        ],
+    ).update(
+        status=PassengerRequest.Status.CANCELLED,
+        updated_at=timezone.now(),
+    )
+
+    remaining = _active_passenger_ids(trip)
+
+    if not remaining and not _joining_open(auction):
+        return _cancel_whole_trip(trip, auction, "passenger")
+
+    payload = _counts_payload(trip, auction)
+
+    notify_driver(trip.driver_id, "trip.passenger_left", payload)
+
+    for passenger_id in remaining:
+        notify_passenger(passenger_id, "trip.passenger_left", payload)
+
+    if _joining_open(auction):
+        _notify_joining_updated(auction, trip)
+
+    return trip
+
+
+@transaction.atomic
+def cancel_empty_trip(trip_pk):
+    """
+    Trip PENDING که هیچ مسافر فعالی ندارد را لغو می‌کند
+    (وقتی پنجره‌ی پیوستن بدون مسافر جدید بسته شد).
+    """
+
+    trip, auction = _lock_trip_and_auction(trip_pk)
+
+    if trip.status != Trip.Status.PENDING or _active_passengers(trip).exists():
+        return trip
+
+    return _cancel_whole_trip(trip, auction, "system")
 
 # ============================================================
 # Navigation

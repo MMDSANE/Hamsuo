@@ -28,7 +28,8 @@ Business Logic مربوط به Auction، تصمیم Passenger و DailyQuota.
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
-
+from django.core.exceptions import ObjectDoesNotExist
+from datetime import timedelta
 from core.exceptions import EligibilityError, InvalidStateTransitionError
 from apps.intent.models import DriverIntent
 from apps.matching.models import PassengerRequest
@@ -392,6 +393,49 @@ def _joining_payload(auction, trip, passenger_ids):
         "server_time": timezone.now().isoformat(),
     }
 
+def _trip_of(auction):
+    """Trip این Auction یا None (رابطه‌ی معکوس OneToOne خطا می‌دهد، None نمی‌دهد)."""
+
+    try:
+        return auction.trip
+    except ObjectDoesNotExist:
+        return None
+
+
+def get_joining_state(auction, trip=None, active_count=None) -> dict:
+    """
+    وضعیت پیوستن مسافر برای API (منبع واحد، فقط سمت سرور).
+
+    joining_until فقط وقتی مقدار دارد که پیوستن واقعاً ممکن است؛
+    یعنی با پایان پنجره، پر شدن ظرفیت یا شروع سفر خودکار null می‌شود
+    و فرانت تایمر را متوقف می‌کند. برای سفر تک‌مسافره همیشه null است.
+    """
+
+    if trip is None:
+        trip = _trip_of(auction)
+
+    if active_count is None:
+        active_count = len(_active_trip_passenger_ids(trip)) if trip else 0
+
+    now = timezone.now()
+    until = auction.additional_passengers_until
+
+    can_join = bool(
+        trip is not None
+        and auction.status == Auction.Status.ACTIVE
+        and trip.status == Trip.Status.PENDING
+        and until is not None
+        and now < until
+        and active_count < auction.passenger_capacity
+    )
+
+    return {
+        "passenger_count": active_count,
+        "passenger_capacity": auction.passenger_capacity,
+        "joining_until": until.isoformat() if can_join else None,
+        "server_time": now.isoformat(),
+        "can_join": can_join,
+    }
 
 def _notify_joining_updated(auction, trip):
     """
@@ -499,6 +543,12 @@ def close_due_additional_windows() -> int:
             )
 
             _close_joining(auction, trip, reason)
+
+            if trip is not None and trip.status == Trip.Status.PENDING:
+                from apps.trip.services import cancel_empty_trip
+
+                cancel_empty_trip(trip.pk)
+
             closed += 1
 
     return closed
@@ -817,5 +867,6 @@ def get_active_auctions():
         .select_related(
             "driver_intent",
             "driver_intent__driver",
+            "trip",
         )
     )

@@ -10,7 +10,7 @@ Validation اضافه شده (طبق الگوی apps/policy).
 
 import uuid
 from decimal import Decimal
-
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
@@ -31,6 +31,13 @@ class Payment(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     trip = models.ForeignKey(Trip, on_delete=models.PROTECT, related_name="payments")
+    passenger = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="payments",
+        null=True,
+        blank=True,
+    )
     amount = models.DecimalField(
         max_digits=10,
         decimal_places=2,
@@ -62,6 +69,13 @@ class Payment(models.Model):
     class Meta:
         db_table = "settlement_payment"
         indexes = [models.Index(fields=["status"])]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["trip", "passenger"],
+                condition=models.Q(status="paid"),
+                name="uniq_paid_payment_per_trip_passenger",
+            )
+        ]
 
     def clean(self):
         if self.status == self.Status.PAID and self.paid_at is None:
@@ -107,7 +121,16 @@ class Settlement(models.Model):
         PARTIALLY_REFUNDED = "partially_refunded", "Partially Refunded"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    trip = models.OneToOneField(Trip, on_delete=models.PROTECT, related_name="settlement")
+    trip = models.ForeignKey(
+        Trip, on_delete=models.PROTECT, related_name="settlements"
+    )
+    passenger = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="settlements",
+        null=True,
+        blank=True,
+    )
     payment = models.ForeignKey(
         Payment, on_delete=models.SET_NULL, related_name="settlements", null=True, blank=True
     )
@@ -134,6 +157,12 @@ class Settlement(models.Model):
     class Meta:
         db_table = "settlement_settlement"
         indexes = [models.Index(fields=["status"])]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["trip", "passenger"],
+                name="uniq_settlement_per_trip_passenger",
+            )
+        ]
 
     def clean(self):
         if self.refund_amount and self.amount and self.refund_amount > self.amount:

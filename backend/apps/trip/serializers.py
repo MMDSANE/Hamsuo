@@ -8,7 +8,8 @@ Business Logic مربوط به Trip داخل services.py قرار دارد
 """
 
 from rest_framework import serializers
-
+from django.utils import timezone
+from apps.auction.services import get_joining_state
 from .models import Trip, TripPassenger
 
 
@@ -81,11 +82,12 @@ class TripSerializer(serializers.ModelSerializer):
     discount_percent: تخفیف Auction
     """
 
-    passengers = TripPassengerSerializer(
-        source="trip_passengers",
-        many=True,
-        read_only=True,
-    )
+    passengers = serializers.SerializerMethodField()
+    passenger_count = serializers.SerializerMethodField()
+    passenger_capacity = serializers.SerializerMethodField()
+    joining_until = serializers.SerializerMethodField()
+    server_time = serializers.SerializerMethodField()
+    can_join = serializers.SerializerMethodField()
 
     final_fare = serializers.DecimalField(
         max_digits=12,
@@ -114,6 +116,11 @@ class TripSerializer(serializers.ModelSerializer):
             "discount_percent",
             "origin",
             "destination",
+            "passenger_count",
+            "passenger_capacity",
+            "joining_until",
+            "server_time",
+            "can_join",
             "started_at",
             "ended_at",
             "created_at",
@@ -138,6 +145,66 @@ class TripSerializer(serializers.ModelSerializer):
 
     def get_discount_percent(self, obj):
         return obj.auction.discount_percent if obj.auction_id else None
+
+    def _active_rows(self, obj):
+        # از prefetch استفاده می‌کند؛ مسافر لغوشده هرگز نمایش داده نمی‌شود.
+        return [
+            tp for tp in obj.trip_passengers.all()
+            if tp.status != TripPassenger.Status.CANCELLED
+        ]
+
+    def get_passengers(self, obj):
+        rows = self._active_rows(obj)
+
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+
+        # مسافر فقط خودش را می‌بیند (شماره‌ی بقیه‌ی مسافران محرمانه است).
+        if user is not None and getattr(user, "role", None) == "passenger":
+            rows = [tp for tp in rows if tp.passenger_id == user.id]
+
+        return TripPassengerSerializer(
+            rows, many=True, context=self.context
+        ).data
+
+    def _joining(self, obj):
+        cache = self.__dict__.setdefault("_joining_cache", {})
+
+        if obj.pk in cache:
+            return cache[obj.pk]
+
+        active = len(self._active_rows(obj))
+
+        if obj.auction_id:
+            state = get_joining_state(
+                obj.auction, trip=obj, active_count=active
+            )
+        else:
+            state = {
+                "passenger_count": active,
+                "passenger_capacity": 1,
+                "joining_until": None,
+                "server_time": timezone.now().isoformat(),
+                "can_join": False,
+            }
+
+        cache[obj.pk] = state
+        return state
+
+    def get_passenger_count(self, obj):
+        return self._joining(obj)["passenger_count"]
+
+    def get_passenger_capacity(self, obj):
+        return self._joining(obj)["passenger_capacity"]
+
+    def get_joining_until(self, obj):
+        return self._joining(obj)["joining_until"]
+
+    def get_server_time(self, obj):
+        return self._joining(obj)["server_time"]
+
+    def get_can_join(self, obj):
+        return self._joining(obj)["can_join"]
 
 # ============================================================
 # Admin Trip Report Serializers

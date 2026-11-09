@@ -1,7 +1,11 @@
+from decimal import Decimal
+
 from django.contrib.auth import get_user_model
 from django.contrib.gis.geos import Point
 from django.test import TestCase
 
+from apps.policy import defaults
+from apps.policy.models import PolicySetting
 from apps.auction.models import Auction, AuctionOffer
 from apps.intent.models import DriverIntent
 from apps.trip.models import Trip, TripPassenger
@@ -82,6 +86,12 @@ class TripServiceTests(TestCase):
             auction=self.auction,
             passenger=self.passenger,
             status=AuctionOffer.Status.ACCEPTED,
+        )
+
+        # نرخ هر کیلومتر دیگر Hardcode نیست و باید در Policy وجود داشته باشد.
+        PolicySetting.objects.update_or_create(
+            key=defaults.FARE_PER_KM,
+            defaults={"value": Decimal("50000"), "is_active": True},
         )
 
     # ========================================================

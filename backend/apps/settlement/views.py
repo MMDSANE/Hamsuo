@@ -256,7 +256,11 @@ class ZarinPalCallbackView(APIView):
             locked.paid_at = timezone.now()
             locked.save(update_fields=["status", "ref_id", "paid_at"])
 
-            settlement = getattr(locked.trip, "settlement", None)
+            settlement = (
+                Settlement.objects.select_for_update()
+                .filter(trip=locked.trip, passenger=locked.passenger)
+                .first()
+            )
             if settlement is not None:
                 settlement.payment = locked
                 settlement.status = Settlement.Status.SETTLED

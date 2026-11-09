@@ -355,6 +355,8 @@ def create_offers_for_new_auction(auction, params=None):
             Trip.Status.PENDING,
             Trip.Status.ONGOING,
         ]
+    ).exclude(
+        status=TripPassenger.Status.CANCELLED,
     ).values_list(
         "passenger_id",
         flat=True,

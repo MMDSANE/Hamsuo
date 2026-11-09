@@ -6,6 +6,7 @@ from apps.settlement.services import calculate_fare
 
 from .models import Auction, AuctionOffer
 
+from .services import get_joining_state
 
 # =============================================================================
 # Auction Serializer
@@ -17,10 +18,42 @@ from .models import Auction, AuctionOffer
 #
 # هیچ‌کدام از فیلدهای Auction مستقیماً توسط Passenger قابل تغییر نیستند.
 # =============================================================================
-class AuctionSerializer(serializers.ModelSerializer):
 
-    # قیمت نهایی (بعد از تخفیف) — چیزی که مسافر باید ببیند، نه درصد خام.
+class JoiningStateMixin:
+    """پنج فیلد وضعیت پیوستن؛ برای هر Auction فقط یک بار محاسبه می‌شود."""
+
+    def _joining(self, obj):
+        cache = self.__dict__.setdefault("_joining_cache", {})
+
+        if obj.pk not in cache:
+            cache[obj.pk] = get_joining_state(obj)
+
+        return cache[obj.pk]
+
+    def get_passenger_count(self, obj):
+        return self._joining(obj)["passenger_count"]
+
+    def get_passenger_capacity(self, obj):
+        return self._joining(obj)["passenger_capacity"]
+
+    def get_joining_until(self, obj):
+        return self._joining(obj)["joining_until"]
+
+    def get_server_time(self, obj):
+        return self._joining(obj)["server_time"]
+
+    def get_can_join(self, obj):
+        return self._joining(obj)["can_join"]
+
+
+class AuctionSerializer(JoiningStateMixin, serializers.ModelSerializer):
+
     final_price = serializers.SerializerMethodField()
+    passenger_count = serializers.SerializerMethodField()
+    passenger_capacity = serializers.SerializerMethodField()
+    joining_until = serializers.SerializerMethodField()
+    server_time = serializers.SerializerMethodField()
+    can_join = serializers.SerializerMethodField()
 
     class Meta:
         model = Auction
@@ -33,21 +66,16 @@ class AuctionSerializer(serializers.ModelSerializer):
             "status",
             "activated_at",
             "expires_at",
+            "passenger_count",
+            "passenger_capacity",
+            "joining_until",
+            "server_time",
+            "can_join",
             "created_at",
             "updated_at",
         ]
 
-        read_only_fields = [
-            "id",
-            "driver_intent",
-            "discount_percent",
-            "final_price",
-            "status",
-            "activated_at",
-            "expires_at",
-            "created_at",
-            "updated_at",
-        ]
+        read_only_fields = fields
 
     def get_final_price(self, obj) -> Decimal:
         return calculate_fare(
@@ -83,6 +111,8 @@ class AdminAuctionSerializer(serializers.ModelSerializer):
             "status",
             "activated_at",
             "expires_at",
+            "passenger_capacity",
+            "additional_passengers_until",
             "created_at",
             "updated_at",
         ]

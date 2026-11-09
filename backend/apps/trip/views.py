@@ -24,7 +24,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.pagination import PageNumberPagination
 from apps.accounts.permissions import IsAdmin, IsDriverOrPassenger
-from .models import Trip
+from .models import Trip, TripPassenger
 from .serializers import (
     TripSerializer,
     AdminTripSerializer,
@@ -85,7 +85,15 @@ class CurrentTripView(APIView):
                 Trip.objects
                 .filter(
                     trip_passengers__passenger=request.user,
-                    status__in=active_statuses,
+                    trip_passengers__status__in=[
+                        TripPassenger.Status.BOOKED,
+                        TripPassenger.Status.PICKED_UP,
+                        TripPassenger.Status.DROPPED_OFF,
+                    ],
+                    status__in=[
+                        Trip.Status.PENDING,
+                        Trip.Status.ONGOING,
+                    ],
                 )
                 .prefetch_related("trip_passengers")
                 .first()
@@ -110,7 +118,7 @@ class CurrentTripView(APIView):
 
         # Trip را با Serializer برمی‌گردانیم.
         return Response(
-            TripSerializer(trip).data,
+            TripSerializer(trip, context={"request": request}).data,
             status=status.HTTP_200_OK,
         )
 
@@ -173,7 +181,7 @@ class StartTripView(APIView):
             )
 
         return Response(
-            TripSerializer(trip).data,
+            TripSerializer(trip, context={"request": request}).data,
             status=status.HTTP_200_OK,
         )
 
@@ -235,7 +243,7 @@ class CompleteTripView(APIView):
             )
 
         return Response(
-            TripSerializer(trip).data,
+            TripSerializer(trip, context={"request": request}).data,
             status=status.HTTP_200_OK,
         )
 
@@ -268,6 +276,11 @@ class CancelTripView(APIView):
                 Trip.objects
                 .filter(
                     trip_passengers__passenger=request.user,
+                    trip_passengers__status__in=[
+                        TripPassenger.Status.BOOKED,
+                        TripPassenger.Status.PICKED_UP,
+                        TripPassenger.Status.DROPPED_OFF,
+                    ],
                     status__in=[
                         Trip.Status.PENDING,
                         Trip.Status.ONGOING,
@@ -306,8 +319,14 @@ class CancelTripView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        if request.user.role == "passenger" and trip.status != Trip.Status.CANCELLED:
+            return Response(
+                {"detail": "از سفر خارج شدید.", "trip_id": str(trip.id), "left": True},
+                status=status.HTTP_200_OK,
+            )
+
         return Response(
-            TripSerializer(trip).data,
+            TripSerializer(trip, context={"request": request}).data,
             status=status.HTTP_200_OK,
         )
 
