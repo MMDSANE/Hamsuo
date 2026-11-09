@@ -4,7 +4,7 @@ from django.contrib.gis.geos import Point
 from rest_framework import serializers
 
 from apps.settlement.services import calculate_fare
-
+from apps.auction.services import get_joining_state
 from .models import PassengerRequest
 
 
@@ -95,7 +95,8 @@ class PassengerRequestSerializer(serializers.ModelSerializer):
         matches = []
 
         for offer in obj.auction_offers.select_related(
-            "auction__driver_intent__driver",
+                "auction__driver_intent__driver",
+                "auction__trip",
         ).all():
             auction = offer.auction
             driver_intent = auction.driver_intent
@@ -121,6 +122,11 @@ class PassengerRequestSerializer(serializers.ModelSerializer):
                         auction.discount_percent,
                     ),
                     "discount_percent": auction.discount_percent,
+                    **{
+                        key: value
+                        for key, value in get_joining_state(auction).items()
+                        if key != "can_join"
+                    },
                     "destination": destination,  # ← اضافه شد
                     "created_at": offer.created_at,
                     "updated_at": offer.updated_at,
