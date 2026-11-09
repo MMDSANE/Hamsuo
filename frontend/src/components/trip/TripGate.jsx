@@ -36,9 +36,10 @@ export default function TripGate({children}) {
 
     // وقتی خود کاربر سفر را پایان یا لغو می‌کند، پاسخ سرور دقیق‌تر است
     const finish = (kind, t) => {
+        const last = prev.current;
         prev.current = null;
         setTrip(null);
-        setEnded({kind, trip: t});
+        setEnded({kind, trip: t?.left ? last : t});
     };
 
     // Eventهای Realtime: بدون انتظار برای Polling

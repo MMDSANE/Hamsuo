@@ -8,7 +8,13 @@ import {acceptOffer, rejectOffer, cancelRequest, requestRide} from '../../servic
 import {getErrorMessage} from '../../services/api/client';
 import {usePassengerStore} from '../../services/passenger/passengerStore';
 import {T, btn, num} from '../common/ui';
-import {useRealtimeEvent} from '../../hooks/useRealtime';
+import {useRealtimeEvent, useRealtimeStatus} from '../../hooks/useRealtime';
+import {getActiveAuctionStates} from '../../services/passenger/joiningApi';
+
+
+const JOIN_KEYS = ['passenger_count', 'passenger_capacity', 'joining_until', 'server_time'];
+const pickJoining = (src) =>
+    Object.fromEntries(JOIN_KEYS.filter((k) => src?.[k] !== undefined).map((k) => [k, src[k]]));
 
 export default function OffersStep({menu}) {
     const {
@@ -29,6 +35,53 @@ export default function OffersStep({menu}) {
     const [error, setError] = useState('');
     const [cancelFailed, setCancelFailed] = useState(false);
     const [confirming, setConfirming] = useState(false);
+
+    const wsStatus = useRealtimeStatus();
+    // آخرین وضعیت پیوستن هر Auction (از رویداد زنده یا API)؛ تازه‌تر بر اساس server_time برنده است
+    const [joining, setJoining] = useState({});
+
+    function mergeJoining(auctionId, src) {
+        const patch = pickJoining(src);
+        if (!auctionId || !Object.keys(patch).length) return;
+
+        setJoining((prev) => {
+            const old = prev[auctionId];
+            if (old?.server_time && patch.server_time &&
+                Date.parse(patch.server_time) < Date.parse(old.server_time)) {
+                return prev;
+            }
+            return {...prev, [auctionId]: {...old, ...patch}};
+        });
+    }
+
+    useRealtimeEvent('auction.joining_updated', (p) => mergeJoining(p.auction_id, p));
+
+    // پشتیبان بعد از قطع اتصال: با هر اتصال دوباره یک‌بار، و تا وقتی سوکت قطع است هر ۵ ثانیه
+    useEffect(() => {
+        let stop = false;
+
+        const load = async () => {
+            try {
+                const list = await getActiveAuctionStates();
+                if (!stop) list.forEach((a) => mergeJoining(a.id, a));
+            } catch {
+                // رویدادهای زنده کافی است
+            }
+        };
+
+        load();
+
+        if (wsStatus === 'open') return () => {
+            stop = true;
+        };
+
+        const id = setInterval(load, 5000);
+        return () => {
+            stop = true;
+            clearInterval(id);
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [wsStatus]);
 
     // اتصال به سوکت برای دریافت آپدیت‌های زنده پیشنهادها
     useRealtimeEvent('offer.new', (p) => {
@@ -209,7 +262,7 @@ export default function OffersStep({menu}) {
                     {matches.map((m, i) => (
                         <OfferCard
                             key={m.id}
-                            match={m}
+                            match={joining[m.auction_id] ? {...m, ...joining[m.auction_id]} : m}
                             best={matches.length > 1 && i === 0}
                             cheapest={m.id === cheapestId}
                             busy={busyId === m.auction_id}
