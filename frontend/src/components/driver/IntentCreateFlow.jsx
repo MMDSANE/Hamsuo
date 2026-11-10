@@ -78,6 +78,9 @@ export default function IntentCreateFlow({ onCreated }) {
   const [route, setRoute] = useState(null);
   const [discount, setDiscount] = useState(10);
   const [duration, setDuration] = useState('');
+  // همسفر: null = هنوز نپرسیده‌ایم/پاسخ نداده، false = نمی‌خواهم، true = می‌خواهم
+  const [wantShared, setWantShared] = useState(null);
+  const [seats, setSeats] = useState(2);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -95,6 +98,8 @@ export default function IntentCreateFlow({ onCreated }) {
         setPreview(p);
         const maxD = Math.floor(Number(p.max_discount_percent));
         setDiscount(Math.max(1, Math.min(10, maxD)));
+        setWantShared(null);
+        setSeats(2);
       })
       .catch((e) => !cancelled && setError(getErrorMessage(e)));
 
@@ -123,6 +128,8 @@ export default function IntentCreateFlow({ onCreated }) {
       const body = { origin, destination, discount_percent: discount };
       const m = Number(duration);
       if (m > 0) body.duration_minutes = Math.floor(m);
+      // فقط وقتی سؤال همسفر پرسیده شده؛ ۱ = همسفر نمی‌خواهم
+      if (askShared) body.max_passengers = wantShared ? seats : 1;
       onCreated(await createIntent(body));
     } catch (e) {
       setError(getErrorMessage(e));
@@ -199,7 +206,11 @@ export default function IntentCreateFlow({ onCreated }) {
   const base = preview ? Number(preview.base_fare) : 0;
   const estimate = Math.round(base * (1 - discount / 100));
   const pct = maxD > 1 ? ((discount - 1) / (maxD - 1)) * 100 : 100;
-  const blocked = !preview || maxD < 1 || submitting;
+  // سؤال «همسفر؟» فقط وقتی راننده روی حداکثر تخفیف مجاز ایستاده و ادمین
+  // ظرفیت ≥ ۲ تعریف کرده؛ سقف تعداد از تنظیمات ادمین (Backend) می‌آید.
+  const sharedMax = preview ? Number(preview.multi_passenger_max || 1) : 1;
+  const askShared = Boolean(preview) && maxD >= 1 && discount === maxD && sharedMax >= 2;
+  const blocked = !preview || maxD < 1 || submitting || (askShared && wantShared === null);
 
   return (
     <div className="hm-flow">
@@ -290,6 +301,70 @@ export default function IntentCreateFlow({ onCreated }) {
                     <b style={{ fontSize: 20, color: T.text }}>{toman(estimate)}</b>
                   </span>
                 </div>
+
+                {askShared && (
+                  <div
+                    role="group"
+                    aria-label="سفر چندمسافره"
+                    style={{
+                      background: 'rgba(6,182,212,.08)',
+                      border: `1px solid ${T.accent}44`,
+                      borderRadius: 12,
+                      padding: '12px 14px',
+                      display: 'grid',
+                      gap: 10,
+                    }}
+                  >
+                    <b style={{ fontSize: 14, color: T.text }}>می‌خواهی سیستم هم‌سفری فعال شود؟</b>
+                    <span style={{ fontSize: 12.5, color: T.textSecondary, lineHeight: 1.8 }}>
+                      با حداکثر تخفیف می‌توانی چند مسافر را هم‌زمان سوار کنی. هر مسافر مبلغ خودش را جداگانه می‌پردازد.
+                    </span>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                      <button
+                        type="button"
+                        aria-pressed={wantShared === true}
+                        onClick={() => setWantShared(true)}
+                        style={btn(wantShared === true ? T.primary : T.surface2, wantShared === true ? '#fff' : T.text)}
+                      >
+                        بله، فعال شود
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={wantShared === false}
+                        onClick={() => setWantShared(false)}
+                        style={btn(wantShared === false ? T.primary : T.surface2, wantShared === false ? '#fff' : T.text)}
+                      >
+                        نه، تک‌مسافره
+                      </button>
+                    </div>
+
+                    {wantShared === true && (
+                      <div style={{ display: 'grid', gap: 8 }}>
+                        <span style={{ fontSize: 13, color: T.text }}>
+                          شما تا {num(sharedMax)} نفر می‌توانید سوار کنید؛ چند نفر؟
+                        </span>
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          {Array.from({ length: sharedMax - 1 }, (_, i) => i + 2).map((n) => (
+                            <button
+                              key={n}
+                              type="button"
+                              aria-pressed={seats === n}
+                              onClick={() => setSeats(n)}
+                              style={{
+                                ...btn(seats === n ? T.accent : T.surface2, seats === n ? '#042f3a' : T.text),
+                                minWidth: 56,
+                                padding: '0 14px',
+                              }}
+                            >
+                              {num(n)} نفر
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <input
                   dir="ltr"

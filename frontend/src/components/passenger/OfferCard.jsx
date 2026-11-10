@@ -3,6 +3,7 @@ import {T, btn, num, toman} from '../common/ui';
 import {Spinner} from '../common/Blocks';
 import {CompanionLine, useJoinState} from '../common/JoinWindow';
 import AuctionTimer from '../common/AuctionTimer';
+import {reverseGeocode} from '../../services/map/geo';
 
 const pct = (s) => {
     const n = Number(s);
@@ -30,39 +31,26 @@ function Tag({children, color = T.accent}) {
 function useReverseGeocode(destination) {
     const [address, setAddress] = useState(null);
     const [loading, setLoading] = useState(false);
+    const lat = destination?.latitude;
+    const lng = destination?.longitude;
 
     useEffect(() => {
-        if (!destination) return;
+        if (lat == null || lng == null) return undefined;
 
-        const {latitude, longitude} = destination;
-        const cacheKey = `${latitude.toFixed(4)},${longitude.toFixed(4)}`;
-
-        // چک کردن cache
-        const cached = sessionStorage.getItem(`geo_${cacheKey}`);
-        if (cached) {
-            setAddress(cached);
-            return;
-        }
-
+        // سرویس مشترک: کش + صف + ارائه‌دهنده‌ی جایگزین (به‌جای fetch جداگانه)
+        const ctrl = new AbortController();
         setLoading(true);
+        reverseGeocode({latitude: lat, longitude: lng}, ctrl.signal)
+            .then((label) => setAddress(label ? label.split(/[,،]\s*/).slice(0, 3).join('، ') : null))
+            .catch((e) => {
+                if (e.name !== 'AbortError') setAddress(null);
+            })
+            .finally(() => {
+                if (!ctrl.signal.aborted) setLoading(false);
+            });
 
-        // استفاده از Nominatim (OpenStreetMap)
-        fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&accept-language=fa`)
-            .then(res => res.json())
-            .then(data => {
-                if (data && data.display_name) {
-                    // خلاصه‌سازی آدرس (فقط بخش‌های مهم)
-                    const parts = data.display_name.split(',').slice(0, 3).join(',');
-                    setAddress(parts);
-                    sessionStorage.setItem(`geo_${cacheKey}`, parts);
-                }
-            })
-            .catch(() => {
-                // اگر خطا بود، مختصات را نمایش بده
-                setAddress(`${Number(latitude).toFixed(4)}, ${Number(longitude).toFixed(4)}`);
-            })
-            .finally(() => setLoading(false));
-    }, [destination]);
+        return () => ctrl.abort();
+    }, [lat, lng]);
 
     return {address, loading};
 }

@@ -44,6 +44,7 @@ const META = [
   { key: 'origin_score_weight', label: 'تطبیق: وزن مبدأ در امتیاز', step: '0.01' },
   { key: 'destination_score_weight', label: 'تطبیق: وزن مقصد در امتیاز', step: '0.01' },
   { key: 'fare_per_km', label: 'کرایه‌ی پایه به ازای هر کیلومتر (تومان)', step: '1' },
+  { key: 'dropoff_zone_radius_meters', label: 'شعاع دایره‌ی محدوده‌ی پیاده شدن روی نقشه‌ی مسافر (متر)', step: '10' },
 ];
 
 // حراج چندمسافره: مقدارها فقط برای حراج‌های «بعدی» اعمال می‌شوند؛ ظرفیت و تایمر

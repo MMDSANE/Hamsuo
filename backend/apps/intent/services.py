@@ -207,6 +207,7 @@ def activate_intent(
     intent: DriverIntent,
     discount_percent: float,
     duration_minutes: int | None = None,
+    max_passengers: int | None = None,
 ):
     """
     مرحله ۴: فعال‌سازی Intent و ایجاد Auction.
@@ -248,6 +249,7 @@ def activate_intent(
         driver_intent=intent,
         discount_percent=discount_percent,
         duration_minutes=duration_minutes,
+        max_passengers=max_passengers,
     )
 
     return intent
@@ -407,6 +409,7 @@ def create_and_activate_intent(
     destination_point,
     discount_percent,
     duration_minutes=None,
+    max_passengers=None,
 ):
     """
     ایجاد، Lock و فعال‌سازی Intent در یک جریان کامل.
@@ -424,6 +427,7 @@ def create_and_activate_intent(
         intent=intent,
         discount_percent=discount_percent,
         duration_minutes=duration_minutes,
+        max_passengers=max_passengers,
     )
 
     return intent

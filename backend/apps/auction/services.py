@@ -228,6 +228,7 @@ def create_auction(
     driver_intent: DriverIntent,
     discount_percent,
     duration_minutes=None,
+    max_passengers=None,
 ) -> Auction:
     """
     ساخت Auction توسط Driver.
@@ -264,6 +265,29 @@ def create_auction(
             "درصد تخفیف باید بزرگ‌تر از صفر باشد."
         )
 
+    if max_passengers is not None:
+        max_passengers = int(max_passengers)
+
+        if max_passengers < 1:
+            raise EligibilityError("تعداد مسافر باید حداقل ۱ باشد.")
+
+        if max_passengers > 1:
+            if not is_multi_passenger_enabled(
+                driver_intent,
+                discount_percent,
+            ):
+                raise EligibilityError(
+                    "سفر چندمسافره فقط با حداکثر تخفیف مجاز و در صورت "
+                    "فعال بودن این قابلیت امکان‌پذیر است."
+                )
+
+            admin_max = get_max_passengers_per_trip()
+
+            if max_passengers > admin_max:
+                raise EligibilityError(
+                    f"حداکثر تعداد مسافر مجاز {admin_max} نفر است."
+                )
+
     check_and_consume_daily_quota(
         driver_intent.driver
     )
@@ -283,6 +307,7 @@ def create_auction(
         status=Auction.Status.ACTIVE,
         activated_at=now,
         expires_at=now + timedelta(minutes=duration),
+        driver_max_passengers=max_passengers,
     )
 
     _broadcast_new_offer(auction)
@@ -409,6 +434,20 @@ def _trip_of(auction):
         return None
 
 
+def _effective_capacity(auction) -> int:
+    """
+    ظرفیت واقعی قبل از اولین پذیرش: min(سقف ادمین، انتخاب راننده).
+    راننده‌ای که همسفر نخواسته (۱) تک‌مسافره می‌ماند.
+    """
+
+    capacity = get_max_passengers_per_trip()
+
+    if auction.driver_max_passengers is not None:
+        capacity = min(capacity, auction.driver_max_passengers)
+
+    return capacity
+
+
 def _multi_eligible(auction, trip) -> bool:
     """
     آیا این حراج (الان) می‌تواند چند مسافر داشته باشد؟
@@ -430,7 +469,7 @@ def _multi_eligible(auction, trip) -> bool:
         )
 
     return bool(
-        get_max_passengers_per_trip() >= 2
+        _effective_capacity(auction) >= 2
         and get_additional_passenger_window_seconds() > 0
         and is_multi_passenger_enabled(
             auction.driver_intent,
@@ -478,7 +517,7 @@ def get_joining_state(auction, trip=None, active_count=None) -> dict:
             auction.passenger_capacity
             if trip is not None
             else (
-                get_max_passengers_per_trip() if multi_eligible else 1
+                _effective_capacity(auction) if multi_eligible else 1
             )
         ),
         "joining_until": until.isoformat() if can_join else None,
@@ -742,7 +781,7 @@ def accept_auction(
     # -----------------------------------------------------------------
 
     if is_first:
-        capacity = get_max_passengers_per_trip()
+        capacity = _effective_capacity(auction)
         window_seconds = get_additional_passenger_window_seconds()
 
         multi = (

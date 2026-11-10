@@ -184,14 +184,19 @@ def get_max_passengers_per_trip() -> int:
 
 def get_dropoff_radius_meters() -> int:
     """
-    شعاع «محدوده پیاده شدن» مسافر روی نقشه.
+    شعاع «محدوده پیاده شدن» مسافر روی نقشه (متر).
 
-    همان تلورانس تطبیق مقصد مسافر با مقصد راننده است
-    (max_destination_distance_meters)؛ یعنی دقیقاً همان شعاعی که
-    Matching برای پذیرش مقصد مسافر استفاده می‌کند، نه عددی ساختگی.
+    مقدار از تنظیم مدیریتی dropoff_zone_radius_meters می‌آید. اگر ادمین
+    مقداری تنظیم نکرده باشد، حداکثر ۳۰۰ متر و هرگز بیش از تلورانس Matching
+    مقصد (max_destination_distance_meters).
     """
 
-    return int(get_max_destination_distance_meters())
+    try:
+        return int(get_setting(defaults.DROPOFF_ZONE_RADIUS_METERS))
+    except EligibilityError:
+        # تنظیم نشده: دایره‌ی کوچک و قابل‌فهم، نه کل تلورانس Matching
+        # (که می‌تواند چند کیلومتر باشد).
+        return int(min(get_max_destination_distance_meters(), 300))
 
 
 def get_additional_passenger_window_seconds() -> int:

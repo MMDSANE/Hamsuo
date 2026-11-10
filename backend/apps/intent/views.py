@@ -90,6 +90,10 @@ class DriverIntentCreateView(APIView):
             "duration_minutes"
         )
 
+        max_passengers = input_serializer.validated_data.get(
+            "max_passengers"
+        )
+
         try:
             # مرحله ۱: ایجاد Intent در وضعیت PENDING.
             intent = services.create_and_activate_intent(
@@ -98,6 +102,7 @@ class DriverIntentCreateView(APIView):
                 destination_point=destination_geo,
                 discount_percent=discount_percent,
                 duration_minutes=duration_minutes,
+                max_passengers=max_passengers,
             )
 
         except BusinessLogicError as exc:

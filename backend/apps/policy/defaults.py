@@ -44,6 +44,8 @@ ADDITIONAL_PASSENGER_WINDOW_SECONDS = "additional_passenger_window_seconds"
 
 MULTI_PASSENGER_ENABLED = "multi_passenger_enabled"
 
+DROPOFF_ZONE_RADIUS_METERS = "dropoff_zone_radius_meters"
+
 
 # ---------------------------------------------------------------------------
 # Setting specification
@@ -145,6 +147,13 @@ SETTING_SPECS = {
         integer=True,
         min_value=Decimal("1"),
         max_value=Decimal("3600"),
+    ),
+
+    DROPOFF_ZONE_RADIUS_METERS: SettingSpec(
+        label="Passenger map: drop-off zone circle radius (meters)",
+        integer=True,
+        min_value=Decimal("50"),
+        max_value=Decimal("5000"),
     ),
 
     MULTI_PASSENGER_ENABLED: SettingSpec(

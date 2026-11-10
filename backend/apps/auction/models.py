@@ -74,6 +74,11 @@ class Auction(models.Model):
     # با ورود هر مسافر جدید، پنجره دوباره به همین اندازه شروع می‌شود.
     additional_passenger_window_seconds = models.PositiveIntegerField(default=0)
 
+    # تعداد مسافری که «خود راننده» هنگام ثبت حراج انتخاب کرده است
+    # (۱ = همسفر نمی‌خواهد، ۲ و بیشتر = تا سقف تنظیم ادمین).
+    # null = حراج قدیمی/بدون انتخاب؛ ظرفیت همان سقف ادمین است.
+    driver_max_passengers = models.PositiveSmallIntegerField(null=True, blank=True)
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

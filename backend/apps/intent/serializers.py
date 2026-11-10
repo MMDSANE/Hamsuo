@@ -67,6 +67,14 @@ class DriverIntentCreateSerializer(serializers.Serializer):
         allow_null=True,
     )
 
+    # تعداد مسافری که راننده می‌خواهد (فقط با حداکثر تخفیف؛ ۱ = همسفر نمی‌خواهم).
+    # سقف و شرایط را create_auction در Backend اعتبارسنجی می‌کند.
+    max_passengers = serializers.IntegerField(
+        min_value=1,
+        required=False,
+        allow_null=True,
+    )
+
     def validate(self, attrs):
         """
         بررسی اینکه مبدأ و مقصد کاملاً یکسان نباشند.

@@ -184,6 +184,50 @@ class WaitingWindowTests(SharedRideBase):
             start_trip(self.trip())
 
 
+class DriverChoiceTests(SharedRideBase):
+    def test_driver_choice_caps_capacity(self):
+        Auction.objects.filter(pk=self.auction.pk).update(driver_max_passengers=2)
+
+        self.accept("p1")
+        self.accept("p2")
+
+        self.auction.refresh_from_db()
+        self.assertEqual(self.auction.passenger_capacity, 2)
+        self.assertEqual(self.auction.status, Auction.Status.CLOSED)
+
+        with self.assertRaises(Exception):
+            self.accept("p3")
+
+    def test_driver_declining_keeps_single_passenger(self):
+        Auction.objects.filter(pk=self.auction.pk).update(driver_max_passengers=1)
+
+        self.accept("p1")
+        self.auction.refresh_from_db()
+
+        self.assertEqual(self.auction.status, Auction.Status.CLOSED)
+
+    def test_create_auction_validates_choice(self):
+        from apps.auction.services import create_auction
+        from core.exceptions import EligibilityError
+
+        Auction.objects.filter(pk=self.auction.pk).delete()
+
+        with self.assertRaises(EligibilityError):  # بیشتر از سقف ادمین
+            create_auction(self.intent, Decimal("40"), max_passengers=4)
+
+        with self.assertRaises(EligibilityError):  # تخفیف کمتر از سقف
+            create_auction(self.intent, Decimal("30"), max_passengers=2)
+
+        auction = create_auction(self.intent, Decimal("40"), max_passengers=2)
+        self.assertEqual(auction.driver_max_passengers, 2)
+
+    def test_dropoff_radius_is_admin_configurable(self):
+        from apps.policy.services import get_dropoff_radius_meters
+
+        self._set(defaults.DROPOFF_ZONE_RADIUS_METERS, 150)
+        self.assertEqual(get_dropoff_radius_meters(), 150)
+
+
 class FareTests(SharedRideBase):
     def test_each_passenger_pays_the_offer_not_a_split(self):
         self.accept("p1")
@@ -360,7 +404,8 @@ class PrivacyTests(SharedRideBase):
         zone = data["dropoff_zone"]
         self.assertAlmostEqual(zone["center"]["latitude"], DEST["p1"][1], places=4)
         self.assertAlmostEqual(zone["center"]["longitude"], DEST["p1"][0], places=4)
-        self.assertEqual(zone["radius_meters"], 750)
+        # تنظیم نشده → حداکثر ۳۰۰ متر (نه کل تلورانس ۷۵۰ متری Matching)
+        self.assertEqual(zone["radius_meters"], 300)
         self.assertIsNone(data["finance"])
         self.assertIsNone(data["stops"])
         self.assertIsNone(data["total_fare"])

@@ -24,6 +24,10 @@ from apps.accounts.permissions import IsAdmin, IsDriver, IsDriverOrPassenger
 from core.exceptions import EligibilityError
 from apps.settlement.payment_services.payment import create_zarinpal_payment
 from core.exceptions import BusinessLogicError
+from apps.policy.services import (
+    get_additional_passenger_window_seconds,
+    get_max_passengers_per_trip,
+)
 from . import services
 from .models import Payment, RefundPolicy, Settlement
 from .serializers import (
@@ -141,6 +145,12 @@ class FarePreviewView(APIView):
                 "fare_per_km": services.get_fare_per_km(),
                 "base_fare": base_fare,
                 "max_discount_percent": max_discount_percent,
+                # سقف تعداد مسافر تعیین‌شده توسط ادمین؛ ۱ یعنی همسفر ممکن نیست
+                "multi_passenger_max": (
+                    get_max_passengers_per_trip()
+                    if get_additional_passenger_window_seconds() > 0
+                    else 1
+                ),
             },
             status=status.HTTP_200_OK,
         )
