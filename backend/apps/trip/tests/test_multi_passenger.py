@@ -225,8 +225,17 @@ class PassengerCancelTests(TestCase):
 
     # -- شروع و تکمیل -----------------------------------------------------
 
+    def test_start_trip_blocked_while_waiting_for_more_passengers(self):
+        self._accept(self.p1)
+
+        with self.assertRaises(ValueError):
+            start_trip(self._trip())
+
+        self.assertEqual(self._trip().status, Trip.Status.PENDING)
+
     def test_start_trip_closes_joining(self):
         self._accept(self.p1)
+        self._expire_window()  # پنجره تمام شده؛ Task بستن هنوز اجرا نشده
         start_trip(self._trip())
 
         self.auction.refresh_from_db()
@@ -244,6 +253,7 @@ class PassengerCancelTests(TestCase):
             status=PassengerRequest.Status.PENDING,
         )
 
+        self._expire_window()
         trip = start_trip(self._trip())
         complete_trip(trip)
 

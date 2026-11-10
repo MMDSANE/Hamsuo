@@ -36,6 +36,9 @@ class Trip(models.Model):
 
     route_polyline = gis_models.LineStringField(geography=True, null=True, blank=True)
 
+    # مبلغ کل سفر (تومان) = مجموع TripPassenger.fare مسافران فعال.
+    # با ورود/خروج هر مسافر در Backend بازمحاسبه می‌شود؛ هرگز بین مسافران
+    # تقسیم نمی‌شود. مبلغ هر مسافر در TripPassenger.fare نگه‌داری می‌شود.
     final_fare = models.DecimalField(
         max_digits=12,
         decimal_places=2,
@@ -96,6 +99,14 @@ class TripPassenger(models.Model):
 
     pickup_point = gis_models.PointField(geography=True, null=True, blank=True)
     dropoff_point = gis_models.PointField(geography=True, null=True, blank=True)
+
+    # مبلغ قابل پرداخت همین مسافر (تومان)؛ در لحظه‌ی پیوستن ثبت می‌شود
+    # (Snapshot) تا تغییر بعدی Policy روی سفر جاری اثر نگذارد.
+    fare = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+
+    # ترتیب سوار شدن (۱، ۲، ...) و زمان واقعی سوار شدن؛ فقط Backend تعیین می‌کند.
+    pickup_order = models.PositiveSmallIntegerField(null=True, blank=True)
+    picked_up_at = models.DateTimeField(null=True, blank=True)
 
     status = models.CharField(
         max_length=15, choices=Status.choices, default=Status.BOOKED

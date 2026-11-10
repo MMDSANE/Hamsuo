@@ -10,6 +10,10 @@ class ZarinPalService:
     CODE_ALREADY_VERIFIED = 101
 
     @classmethod
+    def get_start_pay_url(cls) -> str:
+        return settings.ZARINPAL_START_PAY_URL
+
+    @classmethod
     def request_payment(
         cls,
         amount: int,

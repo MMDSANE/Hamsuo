@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { MapContainer, TileLayer, Polyline, Marker, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, Polyline, Marker, Circle, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { T } from '../common/ui';
@@ -17,10 +17,12 @@ const pinIcon = (color, label) =>
     </div>`,
   });
 
-function Fit({ points, positions, fitKey }) {
+function Fit({ points, positions, fitKey, circle }) {
   const map = useMap();
   useEffect(() => {
     const pts = [...points.map((p) => [p.latitude, p.longitude]), ...(positions || [])];
+    // کل دایره‌ی محدوده‌ی پیاده شدن هم باید در کادر نقشه جا شود
+    if (circle) pts.push(...circleCorners(circle));
     if (!pts.length) return;
     const desktop = typeof window !== 'undefined' && window.innerWidth >= 900;
     const t = setTimeout(() => {
@@ -41,11 +43,22 @@ function Fit({ points, positions, fitKey }) {
   return null;
 }
 
+// چهار گوشه‌ی کادر دور دایره (تقریب متری ساده؛ فقط برای fitBounds)
+function circleCorners({ center, radius }) {
+  const dLat = radius / 111320;
+  const dLng = radius / (111320 * Math.cos((center.latitude * Math.PI) / 180) || 1);
+  return [
+    [center.latitude + dLat, center.longitude + dLng],
+    [center.latitude - dLat, center.longitude - dLng],
+  ];
+}
+
 /**
+ * circle: { center:{latitude,longitude}, radius (متر), label? } — محدوده‌ی پیاده شدن
  * markers: [{ point:{latitude,longitude}, color, label }]
  * positions: آرایه‌ی [lat,lng] مسیر (خروجی getRoute)
  */
-export default function TripMap({ markers = [], positions, height = '100%' }) {
+export default function TripMap({ markers = [], positions, height = '100%', circle = null }) {
   const key = markers
     .map((m) => `${m.point.latitude},${m.point.longitude},${m.color},${m.label}`)
     .join('|');
@@ -55,7 +68,7 @@ export default function TripMap({ markers = [], positions, height = '100%' }) {
     [key]
   );
   const first = markers[0]?.point || { latitude: 35.6892, longitude: 51.389 };
-  const fitKey = `${key}#${positions?.length || 0}`;
+  const fitKey = `${key}#${positions?.length || 0}#${circle ? `${circle.center.latitude},${circle.center.longitude},${circle.radius}` : ''}`;
 
   return (
     <div
@@ -88,11 +101,36 @@ export default function TripMap({ markers = [], positions, height = '100%' }) {
           </>
         )}
 
+        {circle && (
+          <>
+            {/* هاله‌ی بیرونی نرم */}
+            <Circle
+              center={[circle.center.latitude, circle.center.longitude]}
+              radius={circle.radius * 1.12}
+              pathOptions={{ stroke: false, fillColor: T.accent, fillOpacity: 0.07 }}
+              interactive={false}
+            />
+            <Circle
+              center={[circle.center.latitude, circle.center.longitude]}
+              radius={circle.radius}
+              pathOptions={{
+                color: T.accent,
+                weight: 2,
+                opacity: 0.75,
+                dashArray: '6 6',
+                fillColor: T.accent,
+                fillOpacity: 0.16,
+              }}
+              interactive={false}
+            />
+          </>
+        )}
+
         {markers.map((m, i) => (
           <Marker key={`${m.label}-${i}`} position={[m.point.latitude, m.point.longitude]} icon={icons[i]} />
         ))}
 
-        <Fit points={markers.map((m) => m.point)} positions={positions} fitKey={fitKey} />
+        <Fit points={markers.map((m) => m.point)} positions={positions} fitKey={fitKey} circle={circle} />
       </MapContainer>
     </div>
   );

@@ -74,7 +74,7 @@ export default function AcceptedStep({ menu }) {
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
         <div style={{ gridColumn: discount > 0 ? 'auto' : '1 / -1' }}>
-          <Tile label="مبلغ نهایی سفر">
+          <Tile label="مبلغ قابل پرداخت شما">
             <b style={{ fontSize: 20, color: T.text }}>{price}</b>
           </Tile>
         </div>

@@ -1,20 +1,35 @@
-from decimal import Decimal, ROUND_HALF_UP
+from datetime import timedelta
 
 from django.db import transaction
+from django.utils import timezone
 
 from core.exceptions import BusinessLogicError
 
 from apps.trip.models import Trip, TripPassenger
 from apps.settlement.models import Payment
+from apps.settlement.services import (
+    TOMAN_TO_RIAL,  # noqa: F401  (برای سازگاری با importهای قدیمی)
+    ensure_settlement,
+    passenger_fare_of,
+    toman_to_rial,
+)
 
 from .zarinpal import ZarinPalService
 
-
-TOMAN_TO_RIAL = Decimal("10")
+# Authority درگاه عمر محدود دارد؛ تراکنش باز قدیمی دوباره استفاده نمی‌شود.
+AUTHORITY_REUSE_WINDOW = timedelta(minutes=10)
 
 
 @transaction.atomic
 def create_zarinpal_payment(*, trip, passenger, callback_url) -> dict:
+    """
+    شروع پرداخت آنلاین «همین مسافر» برای «همین سفر».
+
+    مبلغ فقط از Backend (TripPassenger.fare) خوانده می‌شود؛ هیچ مبلغی از
+    Frontend پذیرفته نمی‌شود. پرداخت در طول سفر (ONGOING) و بعد از پایان
+    (COMPLETED) مجاز است و قواعد هر دو یکسان است.
+    """
+
     trip = (
         Trip.objects
         .select_for_update()
@@ -45,18 +60,22 @@ def create_zarinpal_payment(*, trip, passenger, callback_url) -> dict:
         )
 
     if trip.status not in (
-        Trip.Status.PENDING,
         Trip.Status.ONGOING,
         Trip.Status.COMPLETED,
     ):
         raise BusinessLogicError(
-            "برای این Trip امکان پرداخت وجود ندارد."
+            "پرداخت از زمان شروع سفر امکان‌پذیر است."
         )
 
-    if trip.final_fare is None:
+    amount_toman = passenger_fare_of(trip_passenger, trip)
+
+    if amount_toman is None or amount_toman <= 0:
         raise BusinessLogicError(
             "مبلغ نهایی Trip مشخص نشده است."
         )
+
+    # تسویه‌ی مستقل همین مسافر (اگر هنوز ساخته نشده)
+    ensure_settlement(trip, passenger.id, amount_toman)
 
     existing_payment = (
         Payment.objects
@@ -70,8 +89,13 @@ def create_zarinpal_payment(*, trip, passenger, callback_url) -> dict:
         .first()
     )
 
-    # اگر قبلاً Authority گرفته‌ایم، دوباره تراکنش نساز
-    if existing_payment and existing_payment.authority:
+    # تراکنش باز و تازه: دوباره تراکنش نساز
+    if (
+        existing_payment
+        and existing_payment.authority
+        and existing_payment.amount == amount_toman
+        and timezone.now() - existing_payment.created_at < AUTHORITY_REUSE_WINDOW
+    ):
         return {
             "success": True,
             "payment_id": str(existing_payment.id),
@@ -82,16 +106,14 @@ def create_zarinpal_payment(*, trip, passenger, callback_url) -> dict:
             ),
         }
 
-    amount_toman = trip.final_fare
+    # تراکنش‌های باز قدیمی منسوخ می‌شوند
+    Payment.objects.filter(
+        trip=trip,
+        passenger=passenger,
+        status=Payment.Status.PENDING,
+    ).update(status=Payment.Status.FAILED)
 
-    amount_rial = int(
-        (
-            amount_toman * TOMAN_TO_RIAL
-        ).quantize(
-            Decimal("1"),
-            rounding=ROUND_HALF_UP,
-        )
-    )
+    amount_rial = toman_to_rial(amount_toman)
 
     payment = Payment.objects.create(
         trip=trip,

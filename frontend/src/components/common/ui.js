@@ -1,3 +1,5 @@
+import { formatToman } from '../../utils/money';
+
 // Hamsuo Design System — Dark-first tokens + shared styles
 
 export const T = {
@@ -125,4 +127,4 @@ export const btn = (bg = T.primary, color = '#fff', disabled = false) => {
 };
 
 export const num = (n, opts) => Number(n).toLocaleString('fa-IR', opts);
-export const toman = (n) => `${Number(n).toLocaleString('fa-IR')} تومان`;
+export const toman = formatToman;

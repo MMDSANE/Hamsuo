@@ -12,6 +12,20 @@ export async function getCurrentTrip() {
 
 export const startTrip = () => api.post('/api/trip/start/', {}).then((r) => r.data);
 export const completeTrip = () => api.post('/api/trip/complete/', {}).then((r) => r.data);
+// ثبت «مسافر سوار شد»؛ ترتیب و مالکیت را Backend اعتبارسنجی می‌کند
+export const pickupPassenger = (passengerId) =>
+  api.post('/api/trip/pickup/', {passenger_id: passengerId}).then((r) => r.data);
+
+// آخرین سفر پایان‌یافته/لغوشده؛ وضعیت پرداخت و امتیاز از Backend
+export async function getLastTrip() {
+  try {
+    return (await api.get('/api/trip/last/')).data;
+  } catch (e) {
+    if (e.response?.status === 404) return null;
+    throw e;
+  }
+}
+
 export const cancelTrip = () => api.post('/api/trip/cancel/', {}).then((r) => r.data);
 export const getNavigationUrl = (provider, destination) => api.post('/api/trip/navigation/', {provider, destination,}).then((r) => r.data);
 

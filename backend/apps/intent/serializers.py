@@ -113,6 +113,10 @@ class DriverIntentSerializer(serializers.ModelSerializer):
     discount_percent = serializers.SerializerMethodField()
     final_price = serializers.SerializerMethodField()
     expires_at = serializers.SerializerMethodField()
+    server_time = serializers.SerializerMethodField()
+    passenger_count = serializers.SerializerMethodField()
+    passenger_capacity = serializers.SerializerMethodField()
+    multi_eligible = serializers.SerializerMethodField()
 
     class Meta:
         model = DriverIntent
@@ -128,6 +132,10 @@ class DriverIntentSerializer(serializers.ModelSerializer):
             "discount_percent",
             "final_price",
             "expires_at",
+            "server_time",
+            "passenger_count",
+            "passenger_capacity",
+            "multi_eligible",
             "created_at",
             "updated_at",
         ]
@@ -149,6 +157,36 @@ class DriverIntentSerializer(serializers.ModelSerializer):
     def get_expires_at(self, obj):
         auction = getattr(obj, "auction", None)
         return auction.expires_at if auction else None
+
+    def _joining(self, obj):
+        """وضعیت همسفرها از منبع واحد Backend (فقط وقتی Auction وجود دارد)."""
+
+        cache = self.__dict__.setdefault("_joining_cache", {})
+
+        if obj.pk not in cache:
+            from apps.auction.services import get_joining_state
+
+            auction = getattr(obj, "auction", None)
+            cache[obj.pk] = get_joining_state(auction) if auction else None
+
+        return cache[obj.pk]
+
+    def get_server_time(self, obj):
+        from django.utils import timezone
+
+        return timezone.now().isoformat()
+
+    def get_passenger_count(self, obj):
+        state = self._joining(obj)
+        return state["passenger_count"] if state else 0
+
+    def get_passenger_capacity(self, obj):
+        state = self._joining(obj)
+        return state["passenger_capacity"] if state else 1
+
+    def get_multi_eligible(self, obj):
+        state = self._joining(obj)
+        return state["multi_eligible"] if state else False
 
 
 class AdminDriverIntentSerializer(serializers.ModelSerializer):

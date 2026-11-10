@@ -5,6 +5,7 @@ import {getRoute} from '../../services/map/geo';
 import RoutePreviewMap from '../map/RoutePreviewMap';
 import {T, btn, sheet, grabber, toman, num} from '../common/ui';
 import {useRealtimeEvent} from '../../hooks/useRealtime';
+import {formatClock, useJoinCountdown} from '../common/JoinWindow';
 
 const WAIT_CSS = `
 .hm-radar-bg{position:absolute;inset:0;
@@ -69,33 +70,20 @@ export default function IntentWaiting({intent, onUpdate, onGone}) {
     const [error, setError] = useState('');
     const [confirming, setConfirming] = useState(false);
     const [route, setRoute] = useState(null);
-    const [remainingSeconds, setRemainingSeconds] = useState(0);
 
     // شنیدن رویداد انقضای مسیر از سوکت
     useRealtimeEvent('auction.expired', () => onGone('مهلت مسیر تمام شد؛ مسیر منقضی شد.'));
 
-    useEffect(() => {
-        if (!intent?.expires_at) return;
+    // تایمر انقضای حراج: از expires_at ثبت‌شده در Backend و ساعت سرور
+    // (همان منبعی که مسافر هم می‌بیند؛ با رفرش ریست نمی‌شود)
+    const remainingSeconds = useJoinCountdown(
+        intent?.expires_at ?? null,
+        intent?.server_time ?? null,
+        () => onGone('مهلت مسیر تمام شد؛ مسیر منقضی شد.')
+    ) ?? 0;
 
-        const updateTimer = () => {
-            const remaining = Math.max(
-                0,
-                Math.ceil((new Date(intent.expires_at).getTime() - Date.now()) / 1000)
-            );
-
-            setRemainingSeconds(remaining);
-
-            if (remaining === 0) {
-                onGone('مهلت مسیر تمام شد؛ مسیر منقضی شد.');
-            }
-        };
-
-        updateTimer();
-
-        const timer = setInterval(updateTimer, 1000);
-
-        return () => clearInterval(timer);
-    }, [intent?.expires_at]);
+    const capacity = Number(intent?.passenger_capacity ?? 1);
+    const joined = Number(intent?.passenger_count ?? 0);
 
     // اگر بک مختصات مبدأ/مقصد را در intent برگرداند، مسیر روی نقشه نشان داده می‌شود
     const o = intent?.origin;
@@ -233,10 +221,25 @@ export default function IntentWaiting({intent, onUpdate, onGone}) {
             </span>
                     </Tile>
 
-                    <Tile label="زمان باقی‌مانده">
-                        <b style={{fontSize: 20, color: remainingSeconds <= 60 ? '#FCA5A5' : T.text}}>
-                            {Math.floor(remainingSeconds / 60)}:
-                            {String(remainingSeconds % 60).padStart(2, '0')}
+                    <Tile label="مسافران">
+                        <b style={{fontSize: 18, color: T.text}} aria-live="polite">
+                            {num(joined)} از {num(capacity)} مسافر
+                        </b>
+                        {intent?.multi_eligible && joined === 0 && (
+                            <span style={{fontSize: 11.5, color: T.textMuted, lineHeight: 1.6}}>
+                                امکان پذیرش همسفر فعال است
+                            </span>
+                        )}
+                    </Tile>
+
+                    <Tile label="زمان باقی‌مانده تا پایان حراج">
+                        <b dir="ltr" style={{
+                            fontSize: 20,
+                            justifySelf: 'start',
+                            color: remainingSeconds <= 60 ? '#FCA5A5' : T.text,
+                            fontVariantNumeric: 'tabular-nums'
+                        }}>
+                            {formatClock(remainingSeconds)}
                         </b>
                     </Tile>
 

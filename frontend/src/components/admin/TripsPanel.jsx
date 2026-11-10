@@ -15,10 +15,11 @@ import TripFilters, {
 import { T, FONT } from '../common/ui';
 import { Notice, Pager, StatusBadge, TRIP_STATUS, fmtDate, tbl } from './AdminUI';
 import useAdminList from '../../hooks/useAdminList';
+import { formatToman } from '../../utils/money';
 
 const PAGE_SIZE = 20;
 
-const money = (v) => (v == null ? '—' : `${Math.round(Number(v)).toLocaleString('fa-IR')} تومان`);
+const money = formatToman;
 const percent = (v) => (v == null ? '—' : `${Number(v).toLocaleString('fa-IR')}٪`);
 
 const CSS = `

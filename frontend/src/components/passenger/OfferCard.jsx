@@ -1,7 +1,8 @@
 import {useEffect, useState} from 'react';
 import {T, btn, num, toman} from '../common/ui';
 import {Spinner} from '../common/Blocks';
-import JoinInfo, {useJoinState} from '../common/JoinWindow';
+import {CompanionLine, useJoinState} from '../common/JoinWindow';
+import AuctionTimer from '../common/AuctionTimer';
 
 const pct = (s) => {
     const n = Number(s);
@@ -87,6 +88,28 @@ export default function OfferCard({match, best, cheapest, busy, locked, onAccept
                 gap: 12,
             }}
         >
+            {/* نام راننده و وضعیت همسفرها */}
+            <div style={{display: 'grid', gap: 6}}>
+                <div style={{display: 'flex', alignItems: 'center', gap: 8}}>
+                    <span
+                        aria-hidden="true"
+                        style={{
+                            width: 30, height: 30, borderRadius: '50%',
+                            background: 'rgba(103,232,249,.14)', color: T.accent,
+                            display: 'grid', placeItems: 'center', flex: 'none',
+                        }}
+                    >
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+                             strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                            <circle cx="12" cy="7" r="4"/>
+                        </svg>
+                    </span>
+                    <b style={{fontSize: 14, color: T.text}}>{match.driver_name || 'راننده'}</b>
+                </div>
+                <CompanionLine join={join}/>
+            </div>
+
             {/* قیمت و تخفیف */}
             <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center'}}>
                 <div style={{display: 'grid', gap: 2}}>
@@ -108,10 +131,21 @@ export default function OfferCard({match, best, cheapest, busy, locked, onAccept
                 )}
             </div>
 
-            <JoinInfo
-                join={join}
-                hint="قیمت برای همه‌ی مسافران یکسان است و هر مسافر مبلغ خودش را جدا پرداخت می‌کند."
-                closedNote="مهلت پیوستن به این سفر تمام شد."
+            {(join.eligible || join.count > 0) && (
+                <span style={{fontSize: 12, color: T.textSecondary, lineHeight: 1.7}}>
+                    این مبلغ سهم هر مسافر است؛ هر مسافر هزینه‌ی خودش را جداگانه می‌پردازد.
+                </span>
+            )}
+
+            {joinClosed && (
+                <span style={{fontSize: 12, color: T.warning}}>مهلت پیوستن به این سفر تمام شد.</span>
+            )}
+
+            {/* تایمر انقضای حراج (غیر از تایمر انتظار همسفر) */}
+            <AuctionTimer
+                expiresAt={match.expires_at}
+                serverTime={match.server_time}
+                companions={join.count}
             />
 
             {/* مقصد راننده */}

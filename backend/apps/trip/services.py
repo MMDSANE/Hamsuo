@@ -27,6 +27,8 @@ Flow اصلی HAMSUO:
 - مدل‌های موجود پروژه در این مرحله تغییر داده نمی‌شوند.
 """
 
+from decimal import Decimal
+
 from django.db import transaction
 from django.utils import timezone
 from django.db.models import (
@@ -42,13 +44,15 @@ from django.db.models.functions import Coalesce
 from urllib.parse import urlencode
 from apps.auction.models import Auction, AuctionOffer
 from apps.intent.services import complete_intent
-from apps.settlement.services import create_settlements_for_trip
 from apps.matching.models import PassengerRequest
 from .models import Trip, TripPassenger
 from apps.settlement.services import (
     calculate_fare,
     create_settlements_for_trip,
+    ensure_settlement,
+    remove_pending_settlement,
 )
+from core.utils import haversine_meters
 from realtime.services import notify_driver, notify_passenger
 from apps.auction.services import (
     _close_joining,
@@ -119,6 +123,134 @@ def _counts_payload(trip, auction):
         "server_time": timezone.now().isoformat(),
     }
 
+def recalculate_trip_total(trip):
+    """
+    مبلغ کل سفر = مجموع مبلغ مسافران فعال (هرگز تقسیم نمی‌شود).
+
+    با هر ورود/خروج مسافر در Backend صدا زده می‌شود تا
+    Trip.final_fare همیشه با مجموع TripPassenger.fare یکی باشد.
+    """
+
+    total = sum(
+        (tp.fare or Decimal("0") for tp in _active_passengers(trip)),
+        start=Decimal("0"),
+    )
+
+    trip.final_fare = total
+    trip.save(update_fields=["final_fare", "updated_at"])
+
+    return total
+
+
+def _request_of(tp):
+    offer = tp.auction_offer
+    return offer.passenger_request if offer else None
+
+
+def pickup_point_of(tp):
+    if tp.pickup_point is not None:
+        return tp.pickup_point
+
+    request = _request_of(tp)
+    return request.origin_point if request else None
+
+
+def dropoff_point_of(tp):
+    if tp.dropoff_point is not None:
+        return tp.dropoff_point
+
+    request = _request_of(tp)
+    return request.destination_point if request else None
+
+
+def get_pickup_stops(trip):
+    """
+    ترتیب سوار کردن مسافران (منبع واحد، فقط Backend).
+
+    ۱. مسافرانی که سوار شده‌اند به ترتیب سوار شدنشان.
+    ۲. بقیه حریصانه (Nearest-Neighbor): نزدیک‌ترین محل سوار شدن نسبت به
+       موقعیت فعلی؛ موقعیت فعلی = آخرین مسافر سوارشده، و اگر هنوز کسی
+       سوار نشده، مبدأ راننده (DriverIntent).
+
+    خروجی: لیست دیکشنری {passenger_id, status, order, is_next, pickup,
+    distance_m, row} مرتب‌شده؛ فقط اولین «سوارنشده» is_next است.
+    """
+
+    rows = list(
+        _active_passengers(trip).select_related(
+            "passenger", "auction_offer__passenger_request"
+        )
+    )
+
+    intent = trip.auction.driver_intent if trip.auction_id else None
+    current = intent.origin_point if intent else None
+
+    done = sorted(
+        (
+            r for r in rows
+            if r.status in (
+                TripPassenger.Status.PICKED_UP,
+                TripPassenger.Status.DROPPED_OFF,
+            )
+        ),
+        key=lambda r: (r.pickup_order or 0, str(r.pk)),
+    )
+    remaining = [r for r in rows if r.status == TripPassenger.Status.BOOKED]
+
+    if done:
+        current = pickup_point_of(done[-1]) or current
+
+    queue = []
+
+    while remaining:
+        origin = current
+
+        def dist(r, origin=origin):
+            point = pickup_point_of(r)
+
+            if point is None or origin is None:
+                return float("inf")
+
+            return haversine_meters(origin, point)
+
+        # tie-breaker پایدار: زمان پیوستن، سپس شناسه
+        nxt = min(remaining, key=lambda r: (dist(r), r.created_at, str(r.pk)))
+        remaining.remove(nxt)
+        queue.append((nxt, dist(nxt)))
+        current = pickup_point_of(nxt) or current
+
+    stops = [(r, None) for r in done] + queue
+
+    result = []
+    next_marked = False
+
+    for index, (r, distance) in enumerate(stops, start=1):
+        is_next = r.status == TripPassenger.Status.BOOKED and not next_marked
+        next_marked = next_marked or is_next
+
+        result.append({
+            "passenger_id": r.passenger_id,
+            "status": r.status,
+            "order": index,
+            "is_next": is_next,
+            "pickup": pickup_point_of(r),
+            "distance_m": (
+                int(distance)
+                if distance is not None and distance != float("inf")
+                else None
+            ),
+            "row": r,
+        })
+
+    return result
+
+
+def all_picked_up(trip) -> bool:
+    return not _active_passengers(trip).filter(
+        status=TripPassenger.Status.BOOKED
+    ).exists()
+
+
 # ============================================================
 # Trip Creation
 # ============================================================
@@ -178,6 +310,17 @@ def create_trip_from_accepted_offer(auction_offer):
         .first()
     )
 
+    # مبلغ همین مسافر: مبلغ پیشنهادی راننده، مبلغ قابل پرداخت «هر مسافر»
+    # است؛ بین مسافران تقسیم نمی‌شود. مبلغ کل سفر مجموع مبالغ مسافران است.
+    passenger_fare = calculate_fare(
+        driver_intent=auction.driver_intent,
+        discount_percent=auction.discount_percent,
+    )
+
+    request = offer.passenger_request
+    pickup = request.origin_point if request else None
+    dropoff = request.destination_point if request else None
+
     if existing_trip:
         trip_passenger = TripPassenger.objects.filter(
             trip=existing_trip,
@@ -190,29 +333,40 @@ def create_trip_from_accepted_offer(auction_offer):
                 passenger=offer.passenger,
                 auction_offer=offer,
                 status=TripPassenger.Status.BOOKED,
+                fare=passenger_fare,
+                pickup_point=pickup,
+                dropoff_point=dropoff,
             )
 
         elif trip_passenger.status == TripPassenger.Status.CANCELLED:
             trip_passenger.status = TripPassenger.Status.BOOKED
             trip_passenger.auction_offer = offer
-            trip_passenger.save(update_fields=["status", "auction_offer"])
+            trip_passenger.fare = passenger_fare
+            trip_passenger.pickup_point = pickup
+            trip_passenger.dropoff_point = dropoff
+            trip_passenger.pickup_order = None
+            trip_passenger.picked_up_at = None
+            trip_passenger.save(
+                update_fields=[
+                    "status", "auction_offer", "fare", "pickup_point",
+                    "dropoff_point", "pickup_order", "picked_up_at",
+                    "updated_at",
+                ]
+            )
+
+        recalculate_trip_total(existing_trip)
+        ensure_settlement(existing_trip, offer.passenger_id, passenger_fare)
 
         return existing_trip
 
     # راننده از DriverIntent مربوط به Auction استخراج می‌شود.
     driver = auction.driver_intent.driver
 
-    # Trip اصلی را ایجاد می‌کنیم.
-    final_fare = calculate_fare(
-        driver_intent=auction.driver_intent,
-        discount_percent=auction.discount_percent,
-    )
-
     trip = Trip.objects.create(
         auction=auction,
         driver=driver,
         status=Trip.Status.PENDING,
-        final_fare=final_fare,
+        final_fare=passenger_fare,
     )
 
     # مسافر پذیرفته‌شده را به Trip متصل می‌کنیم.
@@ -221,7 +375,12 @@ def create_trip_from_accepted_offer(auction_offer):
         passenger=offer.passenger,
         auction_offer=offer,
         status=TripPassenger.Status.BOOKED,
+        fare=passenger_fare,
+        pickup_point=pickup,
+        dropoff_point=dropoff,
     )
+
+    ensure_settlement(trip, offer.passenger_id, passenger_fare)
 
     return trip
 
@@ -246,6 +405,25 @@ def start_trip(trip):
     if not _active_passengers(trip).exists():
         raise ValueError(
             "Trip has no active passengers."
+        )
+
+    # تا وقتی منتظر ورود همسفر بعدی هستیم، راننده حرکت نمی‌کند.
+    # (پایان پنجره، پر شدن ظرفیت یا بسته شدن حراج این قفل را برمی‌دارد.)
+    if (
+        auction is not None
+        and auction.status == Auction.Status.ACTIVE
+        and _joining_open(auction)
+        and _active_passengers(trip).count() < auction.passenger_capacity
+    ):
+        raise ValueError(
+            "هنوز در انتظار پیوستن مسافران دیگر هستیم؛ "
+            "تا پایان زمان انتظار سفر قابل شروع نیست."
+        )
+
+    # سفر چندمسافره: شروع فقط بعد از سوار شدن تک‌تک مسافران.
+    if _active_passengers(trip).count() >= 2 and not all_picked_up(trip):
+        raise ValueError(
+            "ابتدا باید همه‌ی مسافران سوار شوند."
         )
 
     trip.started_at = timezone.now()
@@ -273,6 +451,87 @@ def start_trip(trip):
             "trip.started",
             {"trip_id": str(trip.id)},
         )
+
+    return trip
+
+
+# ============================================================
+# Pickup (سوار کردن مرحله‌ای مسافران)
+# ============================================================
+
+@transaction.atomic
+def pickup_passenger(trip, driver, passenger_id):
+    """
+    ثبت «مسافر X سوار شد» توسط راننده.
+
+    قواعد (همه سمت Backend):
+      - فقط راننده‌ی همین سفر، فقط وقتی سفر PENDING است.
+      - فقط وقتی پنجره‌ی انتظار همسفر بسته شده است.
+      - فقط مسافری که اکنون «توقف بعدی» است؛ پرش از مرحله‌ها ممکن نیست.
+      - کلیک تکراری روی مسافر سوارشده Idempotent است (وضعیت خراب نمی‌شود).
+    """
+
+    trip, auction = _lock_trip_and_auction(trip.pk)
+
+    if trip.driver_id != driver.id:
+        raise PermissionError("این سفر متعلق به شما نیست.")
+
+    tp = (
+        trip.trip_passengers
+        .select_for_update()
+        .filter(passenger_id=passenger_id)
+        .exclude(status=TripPassenger.Status.CANCELLED)
+        .first()
+    )
+
+    if tp is None:
+        raise ValueError("این مسافر در سفر حضور ندارد.")
+
+    # کلیک چندباره: مسافر قبلاً سوار شده است.
+    if tp.status == TripPassenger.Status.PICKED_UP:
+        return trip
+
+    if trip.status != Trip.Status.PENDING:
+        raise ValueError("سفر شروع شده است و سوار کردن مسافر ممکن نیست.")
+
+    if _joining_open(auction) and (
+        _active_passengers(trip).count() < auction.passenger_capacity
+    ):
+        raise ValueError(
+            "هنوز در انتظار پیوستن مسافران دیگر هستیم؛ "
+            "تا پایان زمان انتظار حرکت نکنید."
+        )
+
+    stops = get_pickup_stops(trip)
+    expected = next((s for s in stops if s["is_next"]), None)
+
+    if expected is None or expected["passenger_id"] != tp.passenger_id:
+        raise ValueError(
+            "ترتیب سوار کردن رعایت نشده است؛ ابتدا مسافر قبلی را سوار کنید."
+        )
+
+    already = _active_passengers(trip).filter(
+        status=TripPassenger.Status.PICKED_UP
+    ).count()
+
+    tp.status = TripPassenger.Status.PICKED_UP
+    tp.pickup_order = already + 1
+    tp.picked_up_at = timezone.now()
+    tp.save(update_fields=["status", "pickup_order", "picked_up_at", "updated_at"])
+
+    payload = {
+        "trip_id": str(trip.id),
+        "passenger_id": str(tp.passenger_id),
+        "pickup_order": tp.pickup_order,
+        "all_picked_up": all_picked_up(trip),
+    }
+
+    notify_driver(trip.driver_id, "trip.passenger_picked_up", payload)
+    notify_passenger(
+        tp.passenger_id,
+        "trip.passenger_picked_up",
+        {"trip_id": str(trip.id), "passenger_id": str(tp.passenger_id)},
+    )
 
     return trip
 
@@ -466,7 +725,11 @@ def cancel_trip(trip, user):
         )
 
     trip_passenger.status = TripPassenger.Status.CANCELLED
-    trip_passenger.save(update_fields=["status"])
+    trip_passenger.save(update_fields=["status", "updated_at"])
+
+    # مبلغ این مسافر از مجموع سفر کم می‌شود و تسویه‌ی پرداخت‌نشده‌اش حذف.
+    remove_pending_settlement(trip, user.id)
+    recalculate_trip_total(trip)
 
     PassengerRequest.objects.filter(
         passenger_id=user.id,

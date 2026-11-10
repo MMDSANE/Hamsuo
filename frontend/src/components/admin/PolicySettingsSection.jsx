@@ -46,10 +46,25 @@ const META = [
   { key: 'fare_per_km', label: 'کرایه‌ی پایه به ازای هر کیلومتر (تومان)', step: '1' },
 ];
 
+// حراج چندمسافره: مقدارها فقط برای حراج‌های «بعدی» اعمال می‌شوند؛ ظرفیت و تایمر
+// هر حراج در لحظه‌ی اولین پذیرش ثبت (Snapshot) می‌شود و سفرهای جاری تغییر نمی‌کنند.
+const MULTI_META = [
+  { key: 'multi_passenger_enabled', label: 'فعال بودن حراج چندمسافره', kind: 'switch' },
+  { key: 'max_passengers_per_trip', label: 'حداکثر تعداد مسافران در هر سفر', step: '1' },
+  {
+    key: 'additional_passenger_window_seconds',
+    label: 'مدت انتظار برای ورود مسافر بعدی (ثانیه)',
+    step: '1',
+    minutesHint: true,
+  },
+];
+
 function SettingRow({ meta, saved, onSaved }) {
-  const savedValue = saved ? String(Number(saved.value)) : '';
+  // کلید چندمسافره بدون رکورد = روشن (رفتار پیش‌فرض Backend)
+  const savedValue = saved ? String(Number(saved.value)) : (meta.kind === 'switch' ? '1' : '');
   const savedActive = saved ? saved.is_active : true;
 
+  const isSwitch = meta.kind === 'switch';
   const [value, setValue] = useState(savedValue);
   const [active, setActive] = useState(savedActive);
   const [busy, setBusy] = useState(false);
@@ -61,6 +76,7 @@ function SettingRow({ meta, saved, onSaved }) {
     setActive(savedActive);
   }, [savedValue, savedActive]);
 
+  const switchOn = value.trim() === '1';
   const dirty = value !== savedValue || active !== savedActive;
   const isDisabled = busy || !value.trim() || (!dirty && !!saved);
 
@@ -69,7 +85,11 @@ function SettingRow({ meta, saved, onSaved }) {
     setError('');
     setOk(false);
     try {
-      await saveSetting({ key: meta.key, value: value.trim(), is_active: active });
+      await saveSetting({
+        key: meta.key,
+        value: value.trim(),
+        is_active: isSwitch ? true : active,
+      });
       await onSaved();
       setOk(true);
       setTimeout(() => setOk(false), 1500);
@@ -114,6 +134,16 @@ function SettingRow({ meta, saved, onSaved }) {
 
       {/* بخش ورودی‌ها و اکشن‌ها */}
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginTop: 2 }}>
+        {isSwitch ? (
+          <div style={{ padding: '0 4px' }}>
+            <Check
+              checked={switchOn}
+              onChange={(on) => setValue(on ? '1' : '0')}
+            >
+              {switchOn ? 'فعال' : 'غیرفعال'}
+            </Check>
+          </div>
+        ) : (
         <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
           <input
             dir="ltr"
@@ -136,10 +166,19 @@ function SettingRow({ meta, saved, onSaved }) {
             }}
           />
         </div>
+        )}
 
-        <div style={{ padding: '0 4px' }}>
-          <Check checked={active} onChange={setActive}>فعال</Check>
-        </div>
+        {meta.minutesHint && Number(value) > 0 && (
+          <span style={{ fontSize: 12, color: T.textSecondary }}>
+            ≈ {(Number(value) / 60).toLocaleString('fa-IR', { maximumFractionDigits: 1 })} دقیقه
+          </span>
+        )}
+
+        {!isSwitch && (
+          <div style={{ padding: '0 4px' }}>
+            <Check checked={active} onChange={setActive}>فعال</Check>
+          </div>
+        )}
 
         <button
           onClick={save}
@@ -199,11 +238,28 @@ export default function PolicySettingsSection() {
       <div style={{ display: 'grid', gap: 14 }}>
         <Notice loading={loading && !data} error={error} onRetry={reload} />
         {data && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))', gap: 12 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(380px, 100%), 1fr))', gap: 12 }}>
             {META.map((m) => (
               <SettingRow key={m.key} meta={m} saved={byKey[m.key]} onSaved={reload} />
             ))}
           </div>
+        )}
+
+        {data && (
+          <>
+            <div style={{ display: 'grid', gap: 4, marginTop: 6 }}>
+              <b style={{ fontSize: 15, color: T.text, fontFamily: FONT }}>حراج چندمسافره</b>
+              <span style={{ fontSize: 12.5, color: T.textSecondary, lineHeight: 1.8 }}>
+                تغییر این مقدارها فقط روی حراج‌های بعدی اثر دارد؛ ظرفیت و زمان انتظار سفرهای فعلی
+                در لحظه‌ی اولین پذیرش ثبت شده و تغییر نمی‌کند. اعتبارسنجی نهایی در سرور انجام می‌شود.
+              </span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(380px, 100%), 1fr))', gap: 12 }}>
+              {MULTI_META.map((m) => (
+                <SettingRow key={m.key} meta={m} saved={byKey[m.key]} onSaved={reload} />
+              ))}
+            </div>
+          </>
         )}
       </div>
     </>

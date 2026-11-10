@@ -9,6 +9,7 @@ from apps.policy.models import PolicySetting
 INITIAL_VALUES = {
     defaults.MAX_PASSENGERS_PER_TRIP: Decimal("4"),
     defaults.ADDITIONAL_PASSENGER_WINDOW_SECONDS: Decimal("60"),
+    defaults.MULTI_PASSENGER_ENABLED: Decimal("1"),
 }
 
 

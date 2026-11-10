@@ -6,6 +6,7 @@ import {
     startTrip,
     completeTrip,
     cancelTrip,
+    pickupPassenger,
     getNavigationUrl,
     tripErrorText
 } from '../../services/trip/tripApi';
@@ -15,6 +16,9 @@ import {isDriverRole} from '../../utils/roles';
 import {T, btn, card, num, toman} from '../common/ui';
 import {Alert, Spinner, CancelConfirm, dangerSoft} from '../common/Blocks';
 import JoinInfo, {useJoinState} from '../common/JoinWindow';
+import PickupStops, {ordinal} from './PickupStops';
+import PaymentPanel from './PaymentPanel';
+import DriverFinance from './DriverFinance';
 
 const STATUS_LABEL = {
     pending: 'در انتظار شروع',
@@ -596,6 +600,20 @@ export default function TripScreen({trip, onChange, onFinish}) {
     const passengers = trip.passengers ?? [];
     const firstPassenger = passengers[0];
 
+    // ترتیب سوار کردن: فقط راننده می‌بیند و توسط Backend تعیین می‌شود
+    const stops = isDriver ? (trip.stops ?? []) : [];
+    const nextStop = stops.find((x) => x.is_next) || null;
+    const multiTrip = passengers.length >= 2;
+    const nextPickup = nextStop ? safe(nextStop.pickup) : null;
+    const passengerNames = Object.fromEntries(
+        passengers.map((x) => [x.passenger_id, x.passenger_name])
+    );
+
+    // تا پایان زمان انتظار همسفر، راننده نباید حرکت کند
+    const waitingForJoin = isDriver && pending && join.open;
+    const needsPickups = isDriver && pending && multiTrip && Boolean(nextStop);
+    const canStart = isDriver && pending && !waitingForJoin && !needsPickups;
+
     const tripOriginPoint = safe(trip.origin);
     const tripDestPoint = safe(trip.destination);
 
@@ -626,16 +644,24 @@ export default function TripScreen({trip, onChange, onFinish}) {
         const finalDest = tripDestPoint;
 
         if (pending) {
-            routeFrom = myStart;
-            routeTo = passengerPickup;
+            // مقصد فعلی مسیریاب فقط «توقف بعدی» است؛ مبدأ مسافران بعدی هدف نیست
+            const target = nextPickup || (needsPickups ? null : passengerPickup);
+            const lastPicked = [...stops].reverse().find((x) => x.status !== 'booked');
+            const from = (lastPicked && safe(lastPicked.pickup)) || myStart;
+            const targetTitle = nextStop && multiTrip
+                ? `محل سوار شدن مسافر ${ordinal(nextStop.order)}`
+                : 'محل سوار شدن مسافر';
 
-            cardOriginPoint = myStart;
-            cardDestPoint = passengerPickup;
+            routeFrom = from;
+            routeTo = target || finalDest;
 
-            cardOriginTitle = 'موقعیت تو';
-            cardDestTitle = 'محل سوار شدن مسافر';
+            cardOriginPoint = from;
+            cardDestPoint = target || finalDest;
 
-            if (myStart) {
+            cardOriginTitle = lastPicked ? 'آخرین مسافر سوارشده' : 'موقعیت تو';
+            cardDestTitle = target ? targetTitle : 'مقصد نهایی';
+
+            if (myStart && !lastPicked) {
                 mapMarkers.push({
                     point: myStart,
                     color: T.accent,
@@ -643,13 +669,25 @@ export default function TripScreen({trip, onChange, onFinish}) {
                 });
             }
 
-            if (passengerPickup) {
+            if (target) {
                 mapMarkers.push({
-                    point: passengerPickup,
+                    point: target,
                     color: T.warning,
-                    label: 'محل سوار شدن مسافر'
+                    label: targetTitle
                 });
             }
+
+            // سایر توقف‌ها فقط کم‌رنگ دیده می‌شوند، نه به‌عنوان مقصد فعلی
+            stops.forEach((x) => {
+                const pt = safe(x.pickup);
+                if (!x.is_next && x.status === 'booked' && pt) {
+                    mapMarkers.push({
+                        point: pt,
+                        color: T.textMuted,
+                        label: `مسافر ${ordinal(x.order)}`
+                    });
+                }
+            });
 
             if (finalDest) {
                 mapMarkers.push({
@@ -746,6 +784,12 @@ export default function TripScreen({trip, onChange, onFinish}) {
 
     const hasRoute = Boolean(routeFrom && routeTo);
 
+    // محدوده‌ی پیاده شدن «خودِ مسافر» (Backend فقط برای همان مسافر می‌فرستد)
+    const dropoffCenter = !isDriver ? safe(trip.dropoff_zone?.center) : null;
+    const dropoffCircle = dropoffCenter
+        ? {center: dropoffCenter, radius: Number(trip.dropoff_zone.radius_meters)}
+        : null;
+
     const [route, setRoute] = useState(null);
     const [originAddr, setOriginAddr] = useState('');
     const [destAddr, setDestAddr] = useState('');
@@ -832,26 +876,45 @@ export default function TripScreen({trip, onChange, onFinish}) {
         }
     }
 
+    const passengerJoinWaiting = !isDriver && pending && join.open;
+
     const title = isDriver
         ? pending
-            ? 'مسافر منتظر توست'
+            ? waitingForJoin
+                ? 'منتظر پیوستن همسفر هستیم'
+                : needsPickups
+                    ? 'مسافران را به ترتیب سوار کن'
+                    : 'مسافر منتظر توست'
             : 'سفر در حال انجام است'
         : pending
-            ? 'راننده در راه است'
+            ? passengerJoinWaiting
+                ? 'در انتظار تکمیل همسفرها'
+                : 'راننده در راه است'
             : 'سفر در حال انجام است';
 
     const hint = isDriver
         ? pending
-            ? 'مسیر رسیدن به مسافر روی نقشه مشخص است.'
+            ? waitingForJoin
+                ? 'تا پایان زمان انتظار حرکت نکن؛ با ورود هر مسافر جدید زمان از ابتدا شروع می‌شود.'
+                : needsPickups
+                    ? 'مسیریاب فقط به سمت مسافر نزدیک‌تر هدایتت می‌کند.'
+                    : 'مسیر رسیدن به مسافر روی نقشه مشخص است.'
             : 'بعد از رسیدن به مقصد نهایی، سفر را پایان بده.'
         : pending
-            ? 'راننده در حال حرکت به سمت محل سوار شدن شماست.'
+            ? passengerJoinWaiting
+                ? 'راننده تا پایان زمان انتظار حرکت نمی‌کند.'
+                : 'راننده در حال حرکت به سمت محل سوار شدن شماست.'
             : 'سفر خوبی تا مقصد داشته باشی.';
 
-    const fare =
-        trip.final_fare != null
-            ? toman(Math.round(Number(trip.final_fare)))
-            : '—';
+    // مسافر: سهم خودش؛ راننده: مبلغ کل سفر (مجموع مبالغ مسافران)
+    const fareValue = isDriver ? (trip.total_fare ?? trip.final_fare) : trip.final_fare;
+    const fare = fareValue != null ? toman(Math.round(Number(fareValue))) : '—';
+    const fareLabel = isDriver
+        ? (multiTrip ? 'مبلغ کل سفر' : 'کرایه‌ی سفر')
+        : (trip.passenger_capacity > 1 ? 'سهم شما از کرایه' : 'کرایه‌ی سفر');
+    const perPassengerFare = multiTrip && passengers[0]?.fare != null
+        ? toman(Math.round(Number(passengers[0].fare)))
+        : null;
 
     const discount = Number(trip.discount_percent || 0);
 
@@ -859,6 +922,7 @@ export default function TripScreen({trip, onChange, onFinish}) {
         <TripMap
             markers={mapMarkers}
             positions={route?.positions}
+            circle={dropoffCircle}
             height="100%"
         />
     ) : (
@@ -961,11 +1025,20 @@ export default function TripScreen({trip, onChange, onFinish}) {
                         join={join}
                         hint={
                             isDriver
-                                ? 'با شروع سفر، پیوستن مسافر جدید بسته می‌شود.'
-                                : 'ممکن است مسافر دیگری هم به این سفر بپیوندد.'
+                                ? 'تا پایان این زمان حرکت نکن؛ با ورود هر مسافر جدید، زمان انتظار دوباره از ابتدا شروع می‌شود.'
+                                : 'ممکن است مسافر دیگری هم به این سفر بپیوندد؛ با ورود هر همسفر، زمان انتظار دوباره شروع می‌شود.'
+                        }
+                        closedNote={
+                            join.count >= join.capacity
+                                ? 'ظرفیت سفر تکمیل شد.'
+                                : join.count === 1
+                                    ? 'زمان انتظار تمام شد؛ سفر به‌صورت تک‌مسافره انجام می‌شود.'
+                                    : `زمان انتظار تمام شد؛ سفر با ${join.count} مسافر انجام می‌شود.`
                         }
                     />
                 )}
+
+                {isDriver && pending && <PickupStops stops={stops} names={passengerNames}/>}
 
                 {/* کارت اطلاعات سفر */}
                 <div style={{...card, background: T.surface2}}>
@@ -1001,7 +1074,7 @@ export default function TripScreen({trip, onChange, onFinish}) {
                                     fontSize: 12
                                 }}
                             >
-                                کرایه‌ی سفر
+                                {fareLabel}
                             </span>
 
                             <span
@@ -1013,6 +1086,12 @@ export default function TripScreen({trip, onChange, onFinish}) {
                             >
                                 {fare}
                             </span>
+
+                            {perPassengerFare && (
+                                <span style={{fontSize: 12, color: T.textSecondary}}>
+                                    سهم هر مسافر: {perPassengerFare}
+                                </span>
+                            )}
                         </div>
 
                         {discount > 0 && (
@@ -1075,23 +1154,68 @@ export default function TripScreen({trip, onChange, onFinish}) {
                     </Row>
                 </div>
 
+                {/* پرداخت: مسافر فقط مبلغ و وضعیت خودش را می‌بیند */}
+                {!isDriver && <PaymentPanel trip={trip}/>}
+
+                {/* وضعیت مالی همه‌ی مسافران فقط برای راننده */}
+                {isDriver && <DriverFinance finance={trip.finance}/>}
+
                 {error && <Alert>{error}</Alert>}
 
                 {!confirming ? (
                     <div style={{display: 'grid', gap: 10}}>
                         {/* راننده قبل از سوار شدن مسافر */}
-                        {isDriver && pending && passengerPickup && (
+                        {isDriver && pending && (nextPickup || (!multiTrip && passengerPickup)) && !waitingForJoin && (
                             <NavButton
-                                label="مسیریابی"
+                                label={
+                                    nextStop && multiTrip
+                                        ? `مسیریابی تا مسافر ${ordinal(nextStop.order)}`
+                                        : 'مسیریابی'
+                                }
                                 disabled={busy}
                                 onClick={() =>
-                                    chooseNavigation(passengerPickup)
+                                    chooseNavigation(nextPickup || passengerPickup)
                                 }
                             />
                         )}
 
-                        {/* راننده: شروع سفر */}
-                        {isDriver && pending && (
+                        {/* راننده: ثبت سوار شدن مسافرِ توقف بعدی (به ترتیب) */}
+                        {needsPickups && !waitingForJoin && (
+                            <button
+                                onClick={() => run(() => pickupPassenger(nextStop.passenger_id))}
+                                disabled={busy}
+                                style={btn(T.warning, '#1a1200', busy)}
+                            >
+                                {busy ? (
+                                    <>
+                                        <Spinner/>
+                                        در حال ثبت...
+                                    </>
+                                ) : (
+                                    `مسافر ${ordinal(nextStop.order)} سوار شد`
+                                )}
+                            </button>
+                        )}
+
+                        {waitingForJoin && (
+                            <div
+                                role="status"
+                                style={{
+                                    ...card,
+                                    background: 'rgba(245,158,11,.08)',
+                                    border: `1px solid ${T.warning}44`,
+                                    color: T.warning,
+                                    fontSize: 13,
+                                    lineHeight: 1.8,
+                                    textAlign: 'center'
+                                }}
+                            >
+                                منتظر ورود مسافران دیگر هستیم؛ تا پایان زمان انتظار سفر قابل شروع نیست.
+                            </div>
+                        )}
+
+                        {/* راننده: شروع سفر (فقط بعد از پایان انتظار و سوار شدن همه‌ی مسافران) */}
+                        {canStart && (
                             <button
                                 onClick={() => run(startTrip)}
                                 disabled={busy}

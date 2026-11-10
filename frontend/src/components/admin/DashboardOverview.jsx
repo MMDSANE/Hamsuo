@@ -20,6 +20,7 @@ import {
 import { listTrips, listUsers } from '../../services/admin/adminApi';
 import { T, FONT } from '../common/ui';
 import { StatusBadge, TRIP_STATUS, ROLE_LABEL, fmtDate } from './AdminUI';
+import { formatToman } from '../../utils/money';
 
 const CSS = `
 @keyframes pulseGlow {
@@ -244,7 +245,7 @@ export default function DashboardOverview({ onNavigate }) {
           />
           <StatCard
             title="مجموع کرایه‌های اخیر"
-            value={`${Math.round(stats.totalRevenue).toLocaleString('fa-IR')} تومان`}
+            value={formatToman(stats.totalRevenue)}
             subtext="بر اساس سفرهای اخیر"
             icon={DollarSign}
             color="#f59e0b"
@@ -357,7 +358,7 @@ export default function DashboardOverview({ onNavigate }) {
                       <td dir="ltr">{t.driver_phone || '—'}</td>
                       <td>{(t.passenger_count || t.passengers?.length || 0).toLocaleString('fa-IR')} نفر</td>
                       <td style={{ fontWeight: 700 }}>
-                        {t.final_fare ? `${Math.round(Number(t.final_fare)).toLocaleString('fa-IR')} تومان` : '—'}
+                        {formatToman(t.final_fare)}
                       </td>
                       <td style={{ color: T.textSecondary, fontSize: 12 }}>{fmtDate(t.created_at)}</td>
                     </tr>

@@ -98,6 +98,7 @@ def _broadcast_new_offer(auction):
                 "id": str(offer.id),
                 "auction_id": str(auction.id),
                 "driver_id": str(auction.driver_intent.driver_id),
+                "driver_name": auction.driver_intent.driver.full_name or "راننده",
 
                 "origin": _point_payload(auction.driver_intent.origin_point),
                 "destination": _point_payload(auction.driver_intent.destination_point),
@@ -106,6 +107,11 @@ def _broadcast_new_offer(auction):
                 "status": offer.status,
                 "final_price": str(final_price),
                 "discount_percent": str(auction.discount_percent),
+                **{
+                    key: value
+                    for key, value in get_joining_state(auction).items()
+                    if key != "can_join"
+                },
                 "created_at": offer.created_at.isoformat(),
                 "updated_at": offer.updated_at.isoformat(),
             },
@@ -390,6 +396,7 @@ def _joining_payload(auction, trip, passenger_ids):
         "passenger_count": len(passenger_ids),
         "passenger_capacity": auction.passenger_capacity,
         "joining_until": until.isoformat() if until else None,
+        "expires_at": auction.expires_at.isoformat() if auction.expires_at else None,
         "server_time": timezone.now().isoformat(),
     }
 
@@ -402,6 +409,36 @@ def _trip_of(auction):
         return None
 
 
+def _multi_eligible(auction, trip) -> bool:
+    """
+    آیا این حراج (الان) می‌تواند چند مسافر داشته باشد؟
+
+    بعد از اولین پذیرش، ظرفیتِ ثبت‌شده روی خود حراج معیار است (Snapshot).
+    قبل از آن، همان شرط واقعی لحظه‌ی پذیرش اولین مسافر ارزیابی می‌شود
+    (تنظیمات ادمین + تخفیف دقیقاً برابر سقف مجاز) تا نمایش با رفتار واقعی
+    یکی باشد. حراجی که بسته/منقضی شده، دیگر هیچ همسفری نمی‌پذیرد.
+    """
+
+    if auction.status != Auction.Status.ACTIVE:
+        return False
+
+    if trip is not None:
+        return (
+            auction.passenger_capacity > 1
+            and auction.additional_passengers_until is not None
+            and timezone.now() < auction.additional_passengers_until
+        )
+
+    return bool(
+        get_max_passengers_per_trip() >= 2
+        and get_additional_passenger_window_seconds() > 0
+        and is_multi_passenger_enabled(
+            auction.driver_intent,
+            auction.discount_percent,
+        )
+    )
+
+
 def get_joining_state(auction, trip=None, active_count=None) -> dict:
     """
     وضعیت پیوستن مسافر برای API (منبع واحد، فقط سمت سرور).
@@ -409,6 +446,10 @@ def get_joining_state(auction, trip=None, active_count=None) -> dict:
     joining_until فقط وقتی مقدار دارد که پیوستن واقعاً ممکن است؛
     یعنی با پایان پنجره، پر شدن ظرفیت یا شروع سفر خودکار null می‌شود
     و فرانت تایمر را متوقف می‌کند. برای سفر تک‌مسافره همیشه null است.
+
+    دو تایمر کاملاً جدا هستند:
+        expires_at     → انقضای عادی حراج (تنظیم ادمین)
+        joining_until  → انتظار برای ورود همسفر بعدی
     """
 
     if trip is None:
@@ -429,12 +470,22 @@ def get_joining_state(auction, trip=None, active_count=None) -> dict:
         and active_count < auction.passenger_capacity
     )
 
+    multi_eligible = _multi_eligible(auction, trip)
+
     return {
         "passenger_count": active_count,
-        "passenger_capacity": auction.passenger_capacity,
+        "passenger_capacity": (
+            auction.passenger_capacity
+            if trip is not None
+            else (
+                get_max_passengers_per_trip() if multi_eligible else 1
+            )
+        ),
         "joining_until": until.isoformat() if can_join else None,
+        "expires_at": auction.expires_at.isoformat() if auction.expires_at else None,
         "server_time": now.isoformat(),
         "can_join": can_join,
+        "multi_eligible": multi_eligible,
     }
 
 def _notify_joining_updated(auction, trip):
@@ -728,6 +779,7 @@ def accept_auction(
             return offer
 
         auction.passenger_capacity = capacity
+        auction.additional_passenger_window_seconds = window_seconds
         auction.additional_passengers_until = now + timedelta(
             seconds=window_seconds
         )
@@ -735,6 +787,7 @@ def accept_auction(
         auction.save(
             update_fields=[
                 "passenger_capacity",
+                "additional_passenger_window_seconds",
                 "additional_passengers_until",
                 "updated_at",
             ]
@@ -759,6 +812,17 @@ def accept_auction(
     # -----------------------------------------------------------------
 
     passenger_ids = _active_trip_passenger_ids(trip)
+
+    # با ورود هر مسافر جدید، تایمر انتظار از ابتدا محاسبه می‌شود
+    # (مدت از Snapshot خود حراج است، نه تنظیمات جاری ادمین).
+    if len(passenger_ids) < auction.passenger_capacity:
+        auction.additional_passengers_until = now + timedelta(
+            seconds=auction.additional_passenger_window_seconds
+        )
+        auction.save(
+            update_fields=["additional_passengers_until", "updated_at"]
+        )
+
     payload = _joining_payload(auction, trip, passenger_ids)
 
     notify_driver(driver_id, "trip.passenger_joined", payload)

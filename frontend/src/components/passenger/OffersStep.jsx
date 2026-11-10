@@ -12,7 +12,7 @@ import {useRealtimeEvent, useRealtimeStatus} from '../../hooks/useRealtime';
 import {getActiveAuctionStates} from '../../services/passenger/joiningApi';
 
 
-const JOIN_KEYS = ['passenger_count', 'passenger_capacity', 'joining_until', 'server_time'];
+const JOIN_KEYS = ['passenger_count', 'passenger_capacity', 'joining_until', 'server_time', 'expires_at', 'multi_eligible'];
 const pickJoining = (src) =>
     Object.fromEntries(JOIN_KEYS.filter((k) => src?.[k] !== undefined).map((k) => [k, src[k]]));
 

@@ -129,9 +129,10 @@ class MultiPassengerAcceptTests(TestCase):
         self.assertEqual(trip.trip_passengers.count(), 2)
         self.assertEqual(trip.status, Trip.Status.PENDING)
 
-        fare = trip.final_fare
-        trip.refresh_from_db()
-        self.assertEqual(trip.final_fare, fare)
+        # مبلغ هر مسافر یکسان و مستقل است؛ مبلغ کل سفر مجموع آن‌هاست.
+        rows = list(trip.trip_passengers.all())
+        self.assertEqual(rows[0].fare, rows[1].fare)
+        self.assertEqual(trip.final_fare, rows[0].fare * 2)
 
     def test_same_passenger_cannot_accept_twice(self):
         self._accept(self.p1)

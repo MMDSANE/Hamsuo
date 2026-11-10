@@ -64,6 +64,8 @@ export default function useTripPolling() {
             'trip.passenger_joined',
             'trip.passenger_left',
             'trip.joining_closed',
+            'trip.passenger_picked_up',
+            'payment.paid',
         ],
         poll
     );

@@ -10,9 +10,7 @@ Flow واقعی پرداخت و تکمیل Trip ساخته می‌شوند، ن�
 """
 
 from types import SimpleNamespace
-from django.db import transaction
 from django.urls import reverse
-from django.utils import timezone
 from urllib.parse import urlencode
 from django.conf import settings
 from django.http import HttpResponseRedirect
@@ -25,9 +23,7 @@ from rest_framework.views import APIView
 from apps.accounts.permissions import IsAdmin, IsDriver, IsDriverOrPassenger
 from core.exceptions import EligibilityError
 from apps.settlement.payment_services.payment import create_zarinpal_payment
-from apps.settlement.payment_services.zarinpal import ZarinPalService
 from core.exceptions import BusinessLogicError
-from apps.settlement.payment_services.payment import TOMAN_TO_RIAL
 from . import services
 from .models import Payment, RefundPolicy, Settlement
 from .serializers import (
@@ -211,59 +207,22 @@ def _front_redirect(success, message, ref_id=None, payment=None):
     return HttpResponseRedirect(f"{base}/payment/result?{urlencode(params)}")
 
 class ZarinPalCallbackView(APIView):
+    """
+    برگشت از درگاه. تمام منطق (Verify واقعی، Idempotency، تسویه، اعلان)
+    در services.process_gateway_callback است؛ View فقط ریدایرکت می‌کند.
+    """
+
     permission_classes = []
 
     def get(self, request):
-        authority = request.query_params.get("Authority")
-        gateway_status = request.query_params.get("Status")
-
-        if not authority:
-            return _front_redirect(False, "Authority از زرین‌پال دریافت نشد.")
-
-        payment = (
-            Payment.objects.select_related("trip")
-            .filter(authority=authority).first()
+        result = services.process_gateway_callback(
+            request.query_params.get("Authority"),
+            request.query_params.get("Status"),
         )
-        if payment is None:
-            return _front_redirect(False, "تراکنش مرتبط با این Authority یافت نشد.")
 
-        if payment.status == Payment.Status.PAID:
-            return _front_redirect(True, "این تراکنش قبلاً تایید شده است.", payment.ref_id)
-
-        if gateway_status != "OK":
-            payment.status = Payment.Status.FAILED
-            payment.save(update_fields=["status"])
-            return _front_redirect(False, "پرداخت توسط کاربر لغو شد.")
-
-        amount_rial = int(payment.amount * TOMAN_TO_RIAL)
-        result = ZarinPalService.verify_payment(amount=amount_rial, authority=authority)
-
-        if not result["success"]:
-            payment.status = Payment.Status.FAILED
-            payment.save(update_fields=["status"])
-            return _front_redirect(False, result.get("message", "تایید پرداخت ناموفق بود."))
-
-        with transaction.atomic():
-            locked = (
-                Payment.objects.select_for_update()
-                .select_related("trip").get(pk=payment.pk)
-            )
-            if locked.status == Payment.Status.PAID:
-                return _front_redirect(True, "این تراکنش قبلاً تایید شده است.", locked.ref_id)
-
-            locked.status = Payment.Status.PAID
-            locked.ref_id = result.get("ref_id")
-            locked.paid_at = timezone.now()
-            locked.save(update_fields=["status", "ref_id", "paid_at"])
-
-            settlement = (
-                Settlement.objects.select_for_update()
-                .filter(trip=locked.trip, passenger=locked.passenger)
-                .first()
-            )
-            if settlement is not None:
-                settlement.payment = locked
-                settlement.status = Settlement.Status.SETTLED
-                settlement.save(update_fields=["payment", "status", "updated_at"])
-
-        return _front_redirect(True, "پرداخت با موفقیت تایید شد.", result.get("ref_id"))
+        return _front_redirect(
+            result.success,
+            result.message,
+            ref_id=result.ref_id if result.success else None,
+            payment=result.payment,
+        )

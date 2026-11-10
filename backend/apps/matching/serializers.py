@@ -115,6 +115,7 @@ class PassengerRequestSerializer(serializers.ModelSerializer):
                     "id": str(offer.id),
                     "auction_id": str(auction.id),
                     "driver_id": str(driver.id),
+                    "driver_name": driver.full_name or "راننده",
                     "compatibility_score": offer.compatibility_score,
                     "status": offer.status,
                     "final_price": calculate_fare(

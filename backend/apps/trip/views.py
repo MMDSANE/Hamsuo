@@ -16,6 +16,7 @@ View فقط:
     4. Response را برمی‌گرداند.
 """
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.shortcuts import get_object_or_404
 from django.core.paginator import Paginator
 from rest_framework import status
@@ -33,6 +34,7 @@ from .serializers import (
 )
 from .services import (
     complete_trip,
+    pickup_passenger,
     start_trip,
     cancel_trip,
     build_navigation_url,
@@ -246,6 +248,110 @@ class CompleteTripView(APIView):
             TripSerializer(trip, context={"request": request}).data,
             status=status.HTTP_200_OK,
         )
+
+class PickupPassengerView(APIView):
+    """
+    POST /api/trip/pickup/    Body: {"passenger_id": "<uuid>"}
+
+    راننده ثبت می‌کند که «مسافرِ (توقف بعدی) سوار شد». ترتیب، وضعیت سفر،
+    مالکیت و بسته بودن پنجره‌ی انتظار همگی در Backend اعتبارسنجی می‌شوند.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        if request.user.role != "driver":
+            return Response(
+                {"detail": "فقط راننده می‌تواند سوار شدن مسافر را ثبت کند."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        passenger_id = request.data.get("passenger_id")
+
+        if not passenger_id:
+            return Response(
+                {"detail": "passenger_id الزامی است."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        trip = (
+            Trip.objects
+            .filter(driver=request.user, status=Trip.Status.PENDING)
+            .first()
+        )
+
+        if not trip:
+            return Response(
+                {"detail": "No pending trip found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        try:
+            trip = pickup_passenger(trip, request.user, passenger_id)
+
+        except PermissionError as exc:
+            return Response(
+                {"detail": str(exc)},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        except (ValueError, DjangoValidationError) as exc:
+            return Response(
+                {"detail": str(exc)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        trip = Trip.objects.prefetch_related("trip_passengers").get(pk=trip.pk)
+
+        return Response(
+            TripSerializer(trip, context={"request": request}).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class LastTripView(APIView):
+    """
+    GET /api/trip/last/
+
+    آخرین سفر «پایان‌یافته یا لغوشده»ی کاربر؛ منبع صفحه‌ی نهایی سفر.
+    وضعیت پرداخت و امتیاز از Backend می‌آید، نه از حافظه‌ی مرورگر.
+    """
+
+    permission_classes = [IsAuthenticated, IsDriverOrPassenger]
+
+    def get(self, request):
+        finished = [Trip.Status.COMPLETED, Trip.Status.CANCELLED]
+
+        if request.user.role == "driver":
+            qs = Trip.objects.filter(driver=request.user, status__in=finished)
+        else:
+            qs = Trip.objects.filter(
+                status__in=finished,
+                id__in=(
+                    TripPassenger.objects
+                    .filter(passenger=request.user)
+                    .exclude(status=TripPassenger.Status.CANCELLED)
+                    .values("trip_id")
+                ),
+            )
+
+        trip = (
+            qs.order_by("-ended_at", "-updated_at")
+            .prefetch_related("trip_passengers")
+            .first()
+        )
+
+        if not trip:
+            return Response(
+                {"detail": "No finished trip found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        return Response(
+            TripSerializer(trip, context={"request": request}).data,
+            status=status.HTTP_200_OK,
+        )
+
 
 # برای مواقعی که یکی از دو طرف برای سفر پشیمان شدند
 class CancelTripView(APIView):

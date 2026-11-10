@@ -968,7 +968,7 @@ created_at
 updated_at
 ```
 
-`final_fare` مبلغ نهایی توافق‌شده سفر و بر اساس **Toman** ذخیره می‌شود.
+`final_fare` **مبلغ کل سفر** (مجموع مبالغ مسافران فعال) و بر اساس **Toman** است؛ مبلغ هر مسافر در `TripPassenger.fare` است (بخش ۷۱.۳).
 
 ---
 
@@ -2338,13 +2338,7 @@ Auction CLOSED
 
 در حالی که Trip و TripPassenger قابلیت چند Passenger دارند.
 
-**این رفتار فعلاً عمداً تغییر داده نشده است.**
-
-تا زمانی که کاربر درخواست نکند:
-
-```text
-DO NOT CHANGE
-```
+**به‌روزرسانی:** با درخواست صریح کاربر، حراج چندمسافره پیاده شد (بخش ۷۱). رفتار بالا فقط برای سفر تک‌مسافره برقرار است.
 
 ---
 
@@ -2861,3 +2855,107 @@ Understand
 ```
 
 را انجام دهد.
+
+
+---
+
+# 71. Shared Ride (حراج چندمسافره) و پرداخت مستقل مسافران
+
+> این بخش جایگزین بندهای قدیمی‌تر درباره‌ی «Auction بعد از اولین Accept بسته می‌شود» (۵۸.۱ و ۶۷.۱) است. آن رفتار فقط وقتی هنوز برقرار است که سفر تک‌مسافره باشد.
+
+## 71.1 وضعیت Auction چندمسافره
+
+```text
+اولین مسافر Accept می‌کند
+   ↓
+Trip (PENDING) + TripPassenger + Settlement مستقل مسافر
+   ↓
+Auction ACTIVE می‌ماند اگر: ظرفیت ≥ 2 و پنجره > 0 و تخفیف = سقف نهایی مجاز و سوییچ روشن
+   ↓
+additional_passengers_until = الان + additional_passenger_window_seconds
+   ↓
+هر مسافر جدید → تایمر دوباره از ابتدا (از Snapshot خود Auction)
+   ↓
+پر شدن ظرفیت / پایان تایمر / شروع سفر → Auction CLOSED
+```
+
+* **ظرفیت و مدت پنجره** در لحظه‌ی اولین پذیرش روی خود Auction ثبت می‌شود (`passenger_capacity`، `additional_passenger_window_seconds`). تغییر تنظیمات ادمین فقط روی حراج‌های بعدی اثر دارد.
+* تایمر فقط در Backend است (`Auction.additional_passengers_until`)؛ فرانت با `server_time` شمارش معکوس می‌کند. رفرش چیزی را ریست نمی‌کند.
+* Race Condition: `accept_auction` روی Auction (و سپس Trip) `select_for_update` می‌گیرد؛ پذیرش‌های هم‌زمان سریال می‌شوند و ظرفیت هرگز رد نمی‌شود. ترتیب قفل همیشه Auction → Trip است.
+* بسته شدن بدون مسافر جدید: `close_due_additional_windows` (Celery Beat، هر ۳۰ ثانیه) Auction را CLOSED می‌کند؛ سفر همان‌طور که هست (تک‌مسافره) ادامه دارد. درستی پذیرش به Task وابسته نیست؛ `accept_auction` زمان را خودش بررسی می‌کند.
+* تا وقتی منتظر همسفر هستیم `start_trip` و `pickup_passenger` خطا می‌دهند (راننده حرکت نمی‌کند).
+
+## 71.2 تنظیمات مدیریتی (PolicySetting)
+
+| کلید | معنی |
+|---|---|
+| `multi_passenger_enabled` | ۱ = روشن، ۰ = خاموش (نبود رکورد = روشن) |
+| `max_passengers_per_trip` | ظرفیت (۱ = تک‌مسافره) |
+| `additional_passenger_window_seconds` | مدت انتظار برای مسافر بعدی (ثانیه) |
+
+اعتبارسنجی در `SETTING_SPECS` / `PolicySetting.clean()` (Backend). UI: پنل ادمین → سیاست‌ها → «حراج چندمسافره». `seed_policy` رکوردهای گمشده را می‌سازد.
+
+## 71.3 مبلغ هر مسافر و مجموع سفر
+
+* `TripPassenger.fare` = مبلغ قابل پرداخت همان مسافر (Snapshot، تومان). مبلغ پیشنهادی راننده بین مسافران **تقسیم نمی‌شود**.
+* `Trip.final_fare` = **مبلغ کل سفر** = مجموع `fare` مسافران فعال (`recalculate_trip_total`). با هر ورود/خروج مسافر به‌روز می‌شود.
+* برای سفرهای قدیمی که `fare` ندارند، `passenger_fare_of()` به `final_fare` برمی‌گردد (سفر تک‌مسافره).
+* در API: برای **مسافر** `final_fare` = سهم خودش (مجموع دیگران را نمی‌بیند)؛ برای **راننده** `final_fare`/`total_fare` = مجموع سفر.
+
+## 71.4 سوار کردن مرحله‌ای (برای ≥ ۲ مسافر)
+
+* `trip.services.get_pickup_stops()` ترتیب را Nearest-Neighbor حساب می‌کند: از مبدأ راننده (`DriverIntent.origin_point`) به نزدیک‌ترین محل سوار شدن، سپس از آخرین مسافر سوارشده.
+* `POST /api/trip/pickup/` با Body `{"passenger_id": "<uuid>"}`؛ فقط «توقف بعدی» پذیرفته می‌شود (پرش ممکن نیست)، کلیک تکراری Idempotent است.
+* `start_trip` برای ≥ ۲ مسافر فقط بعد از سوار شدن همه مجاز است. سفر تک‌مسافره مثل قبل مستقیم شروع می‌شود.
+* فیلدهای جدید `TripPassenger`: `pickup_order`، `picked_up_at`.
+
+## 71.5 حریم خصوصی مقصد
+
+* پاسخ `GET /api/trip/current/` برای مسافر فقط ردیف خود او را دارد؛ `stops`، `finance`، `total_fare` برای مسافر `null` است.
+* محدوده‌ی پیاده شدن (`dropoff_zone`) فقط برای مسافر و فقط برای مقصد شخصی خودش است. شعاع = `max_destination_distance_meters` (همان تلورانس Matching مقصد)، نه عدد ساختگی.
+* راننده به pickup/dropoff همه‌ی مسافران دسترسی دارد (برای مسیریابی).
+
+## 71.6 پرداخت
+
+* پرداخت آنلاین از لحظه‌ی **شروع سفر** (ONGOING) تا بعد از پایان (COMPLETED) برای هر مسافر مستقل است (`POST /api/settlement/trips/<trip_id>/payment/`). مبلغ همیشه از `TripPassenger.fare` خوانده می‌شود.
+* `Settlement` هنگام پیوستن مسافر ساخته می‌شود (نه فقط پایان سفر)؛ پرداخت وسط سفر درست به تسویه‌ی همان مسافر وصل می‌شود.
+* Callback درگاه: `settlement.services.process_gateway_callback` — Verify واقعی با مبلغ دیتابیس، قفل ردیف، Idempotent (Callback تکراری نه تراکنش می‌سازد نه اعلان می‌فرستد)، قید یکتایی «یک Payment پرداخت‌شده برای هر (trip, passenger)».
+* اعلان `payment.paid` فقط پس از Commit و فقط از مسیر PENDING→PAID به راننده (Group `driver_<id>`) و پرداخت‌کننده می‌رود. لغو/ناموفق هیچ اعلانی ندارد.
+* خلاصه‌ی مالی راننده: `trip_finance()` (در `finance` پاسخ Trip برای راننده). وضعیت مسافر: `passenger_payment_state()` (در `payment`).
+* `GET /api/trip/last/`: آخرین سفر پایان‌یافته/لغوشده با وضعیت واقعی پرداخت و `rated` (منبع صفحه‌ی پایانی).
+* امتیازدهی: `POST /api/trust/rate/` (`trip_id`, `rating` 1..5, `comment`). یک‌بار برای هر (سفر، مسافر). **`DriverProfile.rating` عمداً تغییر نمی‌کند** (فرمول میانگین هنوز تصمیم کسب‌وکاری نشده).
+
+## 71.7 واحد پول
+
+* داخل سیستم و API همه‌چیز **تومان** است. تنها تبدیل تومان→ریال `settlement.services.toman_to_rial()` است (هنگام ارتباط با ZarinPal).
+* فرانت‌اند هیچ تبدیلی نمی‌کند؛ قالب‌بندی فقط با `frontend/src/utils/money.js` (`formatToman`) انجام می‌شود.
+
+## 71.8 دو تایمر جدا
+
+| تایمر | منبع | رویداد |
+|---|---|---|
+| انقضای حراج | `Auction.expires_at` (`expires_at` در API) | `AuctionTimer` (UI فوری‌تر وقتی راننده همسفر دارد) |
+| انتظار همسفر | `Auction.additional_passengers_until` (`joining_until`) | `JoinInfo` / `CompanionLine` |
+
+## 71.9 Eventهای Realtime اضافه‌شده
+
+`trip.passenger_picked_up`، `payment.paid`، (و از قبل) `auction.joining_updated`، `trip.passenger_joined`، `trip.passenger_left`، `trip.joining_closed`.
+
+## 71.10 Migrationها
+
+پوشه‌های `migrations/` در `.gitignore` هستند. بعد از pull این‌ها را اجرا کنید:
+
+```bash
+python manage.py makemigrations auction trip policy
+python manage.py migrate
+python manage.py seed_policy
+```
+
+فیلدهای جدید: `Auction.additional_passenger_window_seconds`، `TripPassenger.fare / pickup_order / picked_up_at`، و کلید جدید `multi_passenger_enabled` در `PolicySetting.key` choices.
+
+## 71.11 محدودیت‌های شناخته‌شده
+
+* موقعیت لحظه‌ای راننده در Backend ذخیره نمی‌شود؛ «نزدیک‌ترین مسافر» از مبدأ Intent و بعد از آخرین محل سوار شدن حساب می‌شود.
+* پرداخت نقدی در Backend ثبت نمی‌شود (دکمه‌ی «پرداخت نقدی به راننده» فقط راهنمای UI است؛ راننده آن را «پرداخت‌نشده» می‌بیند).
+* Notification دائمی نداریم؛ اگر راننده هنگام پرداخت آفلاین باشد، اعلان لحظه‌ای را از دست می‌دهد، ولی `finance` در اولین Poll بعدی درست است.
+* بازپرداخت (Refund) برای مسافری که بعد از پرداخت از سفر خارج می‌شود پیاده نشده؛ چون پرداخت فقط از شروع سفر ممکن است و لغو مسافر فقط قبل از شروع.

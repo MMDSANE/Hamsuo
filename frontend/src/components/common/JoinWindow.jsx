@@ -67,7 +67,11 @@ export function useJoinState(src, onEnd) {
   const multi = capacity > 1 && count > 0;
   const open = multi && left !== null && left > 0 && count < capacity;
 
-  return { multi, count, capacity, left, open };
+  // راننده شرایط پذیرش همسفر را دارد (تعیین‌شده توسط Backend)، حتی اگر
+  // هنوز مسافری انتخابش نکرده باشد
+  const eligible = Boolean(src?.multi_eligible) && capacity > 1;
+
+  return { multi, count, capacity, left, open, eligible };
 }
 
 const small = { fontSize: 12, color: T.textSecondary, lineHeight: 1.7 };
@@ -126,5 +130,82 @@ export default function JoinInfo({ join, hint, closedNote }) {
         <span style={{ ...small, color: T.warning }}>{closedNote}</span>
       )}
     </div>
+  );
+}
+
+/**
+ * وضعیت همسفرها کنار هر راننده (کارت پیشنهاد مسافر):
+ *   هنوز مسافری ندارد ولی ظرفیت دارد → «ممکن است مسافر دیگری هم به این سفر بپیوندد»
+ *   یک نفر → «۱ همسفر»، دو نفر → «۲ همسفر» ...
+ * تعداد همیشه از Backend (passenger_count) است، نه حدس فرانت.
+ */
+export function CompanionLine({ join }) {
+  if (!join) return null;
+
+  const { count, eligible, open, left, capacity } = join;
+
+  if (count > 0) {
+    return (
+      <div style={{ display: 'grid', gap: 4 }}>
+        <span
+          aria-live="polite"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            fontSize: 13,
+            color: T.text,
+            fontWeight: 700,
+          }}
+        >
+          <UsersGlyph color={T.accent} />
+          {num(count)} همسفر
+          <span style={{ color: T.textMuted, fontWeight: 500 }}>
+            (ظرفیت {num(capacity)} نفر)
+          </span>
+        </span>
+
+        {open && (
+          <span style={{ fontSize: 12, color: left <= 10 ? T.warning : T.textSecondary }}>
+            فرصت پیوستن به این سفر:{' '}
+            <b dir="ltr" style={{ fontVariantNumeric: 'tabular-nums' }}>
+              {formatClock(left)}
+            </b>
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  if (eligible) {
+    return (
+      <span
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 6,
+          fontSize: 12.5,
+          color: T.textSecondary,
+          lineHeight: 1.7,
+        }}
+      >
+        <UsersGlyph color={T.textMuted} />
+        ممکن است مسافر دیگری هم به این سفر بپیوندد
+      </span>
+    );
+  }
+
+  return null;
+}
+
+function UsersGlyph({ color }) {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke={color}
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+      <circle cx="9" cy="7" r="4" />
+      <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+    </svg>
   );
 }

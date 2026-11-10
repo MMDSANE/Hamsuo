@@ -45,6 +45,9 @@ class JoiningStateMixin:
     def get_can_join(self, obj):
         return self._joining(obj)["can_join"]
 
+    def get_multi_eligible(self, obj):
+        return self._joining(obj)["multi_eligible"]
+
 
 class AuctionSerializer(JoiningStateMixin, serializers.ModelSerializer):
 
@@ -54,6 +57,7 @@ class AuctionSerializer(JoiningStateMixin, serializers.ModelSerializer):
     joining_until = serializers.SerializerMethodField()
     server_time = serializers.SerializerMethodField()
     can_join = serializers.SerializerMethodField()
+    multi_eligible = serializers.SerializerMethodField()
 
     class Meta:
         model = Auction
@@ -71,6 +75,7 @@ class AuctionSerializer(JoiningStateMixin, serializers.ModelSerializer):
             "joining_until",
             "server_time",
             "can_join",
+            "multi_eligible",
             "created_at",
             "updated_at",
         ]
@@ -113,6 +118,7 @@ class AdminAuctionSerializer(serializers.ModelSerializer):
             "expires_at",
             "passenger_capacity",
             "additional_passengers_until",
+            "additional_passenger_window_seconds",
             "created_at",
             "updated_at",
         ]

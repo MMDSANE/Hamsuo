@@ -42,6 +42,8 @@ MAX_PASSENGERS_PER_TRIP = "max_passengers_per_trip"
 
 ADDITIONAL_PASSENGER_WINDOW_SECONDS = "additional_passenger_window_seconds"
 
+MULTI_PASSENGER_ENABLED = "multi_passenger_enabled"
+
 
 # ---------------------------------------------------------------------------
 # Setting specification
@@ -143,5 +145,12 @@ SETTING_SPECS = {
         integer=True,
         min_value=Decimal("1"),
         max_value=Decimal("3600"),
+    ),
+
+    MULTI_PASSENGER_ENABLED: SettingSpec(
+        label="Multi-passenger: feature switch (1 = enabled, 0 = disabled)",
+        integer=True,
+        min_value=Decimal("0"),
+        max_value=Decimal("1"),
     ),
 }

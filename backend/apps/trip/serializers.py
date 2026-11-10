@@ -10,6 +10,12 @@ Business Logic مربوط به Trip داخل services.py قرار دارد
 from rest_framework import serializers
 from django.utils import timezone
 from apps.auction.services import get_joining_state
+from apps.policy.services import get_dropoff_radius_meters
+from apps.settlement.services import (
+    passenger_fare_of,
+    passenger_payment_state,
+    trip_finance,
+)
 from .models import Trip, TripPassenger
 
 
@@ -41,19 +47,32 @@ class TripPassengerSerializer(serializers.ModelSerializer):
         read_only=True,
     )
 
+    passenger_name = serializers.SerializerMethodField()
+    fare = serializers.SerializerMethodField()
+
     class Meta:
         model = TripPassenger
         fields = [
             "passenger_id",
             "passenger_phone",
+            "passenger_name",
             "pickup_point",
             "dropoff_point",
             "pickup",
             "dropoff",
+            "fare",
+            "pickup_order",
+            "picked_up_at",
             "status",
             "created_at",
         ]
         read_only_fields = fields
+
+    def get_passenger_name(self, obj):
+        return obj.passenger.full_name or obj.passenger.phone_number
+
+    def get_fare(self, obj):
+        return passenger_fare_of(obj, obj.trip)
 
     def _request(self, obj):
         offer = obj.auction_offer
@@ -89,12 +108,15 @@ class TripSerializer(serializers.ModelSerializer):
     server_time = serializers.SerializerMethodField()
     can_join = serializers.SerializerMethodField()
 
-    final_fare = serializers.DecimalField(
-        max_digits=12,
-        decimal_places=2,
-        read_only=True,
-        allow_null=True,
-    )
+    # final_fare برای مسافر = مبلغ خودش؛ برای راننده/ادمین = مبلغ کل سفر.
+    # (مسافر نباید مجموع پرداخت سایر مسافران را ببیند.)
+    final_fare = serializers.SerializerMethodField()
+    total_fare = serializers.SerializerMethodField()
+    payment = serializers.SerializerMethodField()
+    finance = serializers.SerializerMethodField()
+    stops = serializers.SerializerMethodField()
+    dropoff_zone = serializers.SerializerMethodField()
+    rated = serializers.SerializerMethodField()
 
     driver_phone = serializers.CharField(
         source="driver.phone_number",
@@ -113,6 +135,12 @@ class TripSerializer(serializers.ModelSerializer):
             "status",
             "route_polyline",
             "final_fare",
+            "total_fare",
+            "payment",
+            "finance",
+            "stops",
+            "dropoff_zone",
+            "rated",
             "discount_percent",
             "origin",
             "destination",
@@ -191,6 +219,121 @@ class TripSerializer(serializers.ModelSerializer):
         cache[obj.pk] = state
         return state
 
+    # -- نقش و مالکیت درخواست --------------------------------------------
+
+    def _user(self):
+        request = self.context.get("request")
+        return getattr(request, "user", None)
+
+    def _is_passenger_view(self):
+        return getattr(self._user(), "role", None) == "passenger"
+
+    def _is_driver_view(self, obj):
+        user = self._user()
+        return (
+            getattr(user, "role", None) == "driver"
+            and getattr(user, "id", None) == obj.driver_id
+        )
+
+    def _my_row(self, obj):
+        user = self._user()
+
+        return next(
+            (
+                tp for tp in self._active_rows(obj)
+                if tp.passenger_id == getattr(user, "id", None)
+            ),
+            None,
+        )
+
+    def get_final_fare(self, obj):
+        if self._is_passenger_view():
+            row = self._my_row(obj)
+            return passenger_fare_of(row, obj) if row else None
+
+        return obj.final_fare
+
+    def get_total_fare(self, obj):
+        return obj.final_fare if self._is_driver_view(obj) else None
+
+    def get_payment(self, obj):
+        """وضعیت پرداخت «همین مسافر»؛ برای راننده null."""
+
+        if not self._is_passenger_view():
+            return None
+
+        row = self._my_row(obj)
+        return passenger_payment_state(obj, row) if row else None
+
+    def get_finance(self, obj):
+        """خلاصه و جدول مالی همه‌ی مسافران؛ فقط برای راننده‌ی همین سفر."""
+
+        if not self._is_driver_view(obj):
+            return None
+
+        return trip_finance(obj, self._active_rows(obj))
+
+    def get_stops(self, obj):
+        """
+        ترتیب سوار کردن مسافران (فقط راننده). این‌جا مقصد هیچ مسافری
+        نیست؛ فقط نقطه‌ی سوار شدن هر مسافر برای مسیریابی مرحله‌ای.
+        """
+
+        if not self._is_driver_view(obj):
+            return None
+
+        from .services import get_pickup_stops
+
+        return [
+            {
+                "passenger_id": str(stop["passenger_id"]),
+                "status": stop["status"],
+                "order": stop["order"],
+                "is_next": stop["is_next"],
+                "pickup": _point(stop["pickup"]),
+                "distance_m": stop["distance_m"],
+            }
+            for stop in get_pickup_stops(obj)
+        ]
+
+    def get_dropoff_zone(self, obj):
+        """
+        محدوده‌ی پیاده شدن «خودِ مسافر» (مرکز = مقصد شخصی او، شعاع از Policy).
+        برای راننده و ادمین null است؛ مقصد دیگران هرگز ارسال نمی‌شود.
+        """
+
+        if not self._is_passenger_view():
+            return None
+
+        row = self._my_row(obj)
+
+        if row is None:
+            return None
+
+        from .services import dropoff_point_of
+
+        center = _point(dropoff_point_of(row))
+
+        if center is None:
+            return None
+
+        return {
+            "center": center,
+            "radius_meters": get_dropoff_radius_meters(),
+        }
+
+    def get_rated(self, obj):
+        """آیا این مسافر قبلاً به راننده‌ی همین سفر امتیاز داده است؟"""
+
+        if not self._is_passenger_view():
+            return None
+
+        from apps.trust.models import DriverRating
+
+        return DriverRating.objects.filter(
+            trip=obj, passenger=self._user()
+        ).exists()
+
     def get_passenger_count(self, obj):
         return self._joining(obj)["passenger_count"]
 
@@ -258,6 +401,9 @@ class AdminTripPassengerSerializer(serializers.ModelSerializer):
             "offer_compatibility_score",
             "pickup_point",
             "dropoff_point",
+            "fare",
+            "pickup_order",
+            "picked_up_at",
             "status",
             "created_at",
             "updated_at",

@@ -4,6 +4,8 @@ from .views import (
     AdminTripReportView,
     CompleteTripView,
     CurrentTripView,
+    LastTripView,
+    PickupPassengerView,
     StartTripView,
     CancelTripView,
     NavigationView,
@@ -25,6 +27,18 @@ urlpatterns = [
         "complete/",
         CompleteTripView.as_view(),
         name="complete-trip",
+    ),
+
+    path(
+        "pickup/",
+        PickupPassengerView.as_view(),
+        name="pickup-passenger",
+    ),
+
+    path(
+        "last/",
+        LastTripView.as_view(),
+        name="last-trip",
     ),
 
     path(

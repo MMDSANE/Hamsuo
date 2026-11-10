@@ -137,18 +137,61 @@ def get_fare_per_km() -> Decimal:
     return get_setting(defaults.FARE_PER_KM)
 
 
+def is_multi_passenger_feature_enabled() -> bool:
+    """
+    کلید روشن/خاموش سراسری قابلیت چندمسافره (تنظیم مدیریتی).
+
+    نبود رکورد → روشن (فقط ظرفیت و پنجره تعیین‌کننده‌اند)؛
+    مقدار ۰ یا رکورد غیرفعال‌شده → خاموش.
+    """
+
+    record = (
+        PolicySetting.objects
+        .filter(key=defaults.MULTI_PASSENGER_ENABLED)
+        .values_list("value", "is_active")
+        .first()
+    )
+
+    if record is None:
+        return True
+
+    value, is_active = record
+
+    # رکورد غیرفعال یعنی «تنظیم نشده»؛ مثل بقیه‌ی Policyها نادیده گرفته می‌شود.
+    if not is_active:
+        return True
+
+    return Decimal(str(value)) >= 1
+
+
 def get_max_passengers_per_trip() -> int:
     """
     حداکثر ظرفیت مسافران هر سفر.
 
     برخلاف بقیه Policyها، نبود رکورد باعث خطا نمی‌شود:
     مقدار ۱ برمی‌گردد، یعنی قابلیت چندمسافره غیرفعال است.
+    اگر کلید سراسری چندمسافره خاموش باشد هم همیشه ۱ برمی‌گردد.
     """
+
+    if not is_multi_passenger_feature_enabled():
+        return 1
 
     try:
         return max(1, int(get_setting(defaults.MAX_PASSENGERS_PER_TRIP)))
     except EligibilityError:
         return 1
+
+
+def get_dropoff_radius_meters() -> int:
+    """
+    شعاع «محدوده پیاده شدن» مسافر روی نقشه.
+
+    همان تلورانس تطبیق مقصد مسافر با مقصد راننده است
+    (max_destination_distance_meters)؛ یعنی دقیقاً همان شعاعی که
+    Matching برای پذیرش مقصد مسافر استفاده می‌کند، نه عددی ساختگی.
+    """
+
+    return int(get_max_destination_distance_meters())
 
 
 def get_additional_passenger_window_seconds() -> int:
