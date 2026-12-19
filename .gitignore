@@ -88,10 +88,6 @@ local_settings.py
 .env
 db.sqlite3
 
-# ✅ Ignore all migration files but keep folders and __init__.py
-**/migrations/**
-!**/migrations/
-!**/migrations/__init__.py
 
 # Ignore fallback_logs directory entirely
 fallback_logs/
@@ -116,7 +112,6 @@ frontend/.nuxt/
 frontend/.vite/
 frontend/.angular/
 frontend/yarn.lock
-frontend/package-lock.json
 
 # --- Backend cache / compiled ---
 backend/__pycache__/
