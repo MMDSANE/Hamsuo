@@ -1,5 +1,7 @@
 # HAMSUO | همسو
 
+[راهنمای اجرای محلی با Docker Compose](docker/README.md)
+
 ## ⚡ Quick Reference (برای Agent جدید — قبل از هر چیز این را بخوان)
 
 ```text
