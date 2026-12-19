@@ -1,0 +1,79 @@
+name: hamsuo
+
+x-app: &app
+  image: hamsuo-init:latest
+  pull_policy: never
+  environment:
+    SECRET_KEY: ${SECRET_KEY:-local-development-only-change-before-sharing-hamsuo}
+    DEBUG: "False"
+    DB_NAME: hamsuo
+    DB_USER: hamsuo
+    DB_PASSWORD: ${DB_PASSWORD:-local-hamsuo}
+    DB_HOST: db
+    REDIS_HOST: redis
+    REDIS_URL: redis://redis:6379/0
+    CELERY_RESULT_BACKEND: redis://redis:6379/1
+    REDIS_CACHE_URL: redis://redis:6379/2
+    SMS_IR_API_KEY: ${SMS_IR_API_KEY:-}
+    SMS_IR_TEMPLATE_ID: ${SMS_IR_TEMPLATE_ID:-}
+    BALE_BOT_TOKEN: ${BALE_BOT_TOKEN:-}
+    BALE_OWNER_CHAT_ID: ${BALE_OWNER_CHAT_ID:-}
+    ZARINPAL_MERCHANT_ID: ${ZARINPAL_MERCHANT_ID:-}
+    ZARINPAL_SANDBOX: "true"
+  depends_on:
+    init:
+      condition: service_completed_successfully
+
+services:
+  db:
+    build: ./docker/db
+    environment:
+      POSTGRES_DB: hamsuo
+      POSTGRES_USER: hamsuo
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-local-hamsuo}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "hamsuo"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  redis:
+    image: redis:7-alpine
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  init:
+    <<: *app
+    build: ./backend
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: sh -ec "python manage.py migrate --noinput && python manage.py seed_policy"
+  backend:
+    <<: *app
+    command: sh -ec "python manage.py collectstatic --noinput && exec uvicorn Hamsuo.asgi:application --host 0.0.0.0 --port 8000 --no-access-log"
+    ports:
+      - "127.0.0.1:8000:8000"
+  worker:
+    <<: *app
+    command: celery -A Hamsuo worker -l INFO --concurrency=2
+  beat:
+    <<: *app
+    command: celery -A Hamsuo beat -l INFO -s /tmp/celerybeat-schedule
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:5173:80"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
+  redisdata:
